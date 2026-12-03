@@ -33,12 +33,13 @@ const (
 // and logs each failure at WARN. It never retries once a statement may have reached the server.
 // A server error such as a wrong password fails at once, except 57P03 cannot_connect_now,
 // which a starting server returns.
-func Open(dsn string, log *zap.Logger) (*sql.DB, error) {
+// opts go to stdlib.GetConnector and apply to every new connection.
+func Open(dsn string, log *zap.Logger, opts ...stdlib.OptionOpenDB) (*sql.DB, error) {
 	cfg, err := pgx.ParseConfig(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("parse postgres dsn: %w", err)
 	}
-	return sql.OpenDB(newConnector(stdlib.GetConnector(*cfg), log)), nil
+	return sql.OpenDB(newConnector(stdlib.GetConnector(*cfg, opts...), log)), nil
 }
 
 type connector struct {

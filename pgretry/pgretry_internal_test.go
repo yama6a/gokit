@@ -5,12 +5,14 @@ import (
 	"database/sql/driver"
 	"errors"
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgproto3"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
@@ -237,4 +239,69 @@ func TestOpen_RetriesRefusedDial(t *testing.T) {
 	defer cancel()
 	require.ErrorIs(t, db.PingContext(ctx), context.DeadlineExceeded)
 	require.NotZero(t, logs.Len())
+}
+
+// handshakeDSN returns a DSN for a local server that accepts every startup and then idles.
+func handshakeDSN(t *testing.T) string {
+	t.Helper()
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer conn.Close()
+				be := pgproto3.NewBackend(conn, conn)
+				if _, err := be.ReceiveStartupMessage(); err != nil {
+					return
+				}
+				be.Send(&pgproto3.AuthenticationOk{})
+				be.Send(&pgproto3.ReadyForQuery{TxStatus: 'I'})
+				if be.Flush() != nil {
+					return
+				}
+				for {
+					if _, err := be.Receive(); err != nil {
+						return
+					}
+				}
+			}()
+		}
+	}()
+	return "postgres://app@" + ln.Addr().String() + "/app?sslmode=disable&connect_timeout=1"
+}
+
+func TestOpen_OptionsReachEveryConnection(t *testing.T) {
+	t.Parallel()
+
+	var calls atomic.Int32
+	afterConnect := stdlib.OptionAfterConnect(func(_ context.Context, conn *pgx.Conn) error {
+		calls.Add(1)
+		conn.TypeMap().RegisterType(&pgtype.Type{
+			Name:  "timestamptz",
+			OID:   pgtype.TimestamptzOID,
+			Codec: &pgtype.TimestamptzCodec{ScanLocation: time.UTC},
+		})
+		return nil
+	})
+	db, err := Open(handshakeDSN(t), zap.NewNop(), afterConnect)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+
+	for range 2 {
+		c, err := db.Conn(t.Context())
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = c.Close() })
+		require.NoError(t, c.Raw(func(dc any) error {
+			typ, ok := dc.(*stdlib.Conn).Conn().TypeMap().TypeForOID(pgtype.TimestamptzOID)
+			require.True(t, ok)
+			require.Equal(t, time.UTC, typ.Codec.(*pgtype.TimestamptzCodec).ScanLocation)
+			return nil
+		}))
+	}
+	require.EqualValues(t, 2, calls.Load())
 }
