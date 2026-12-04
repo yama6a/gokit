@@ -49,7 +49,7 @@ func newTestClient(t *testing.T, status int, body []byte, logger *zap.Logger) (*
 		_, _ = w.Write(body)
 	}))
 	t.Cleanup(srv.Close)
-	return NewClient(srv.URL+"/", "sk-test", srv.Client(), testPrices(), logger), reqs
+	return NewClient(srv.URL+"/v1/", "sk-test", srv.Client(), testPrices(), logger), reqs
 }
 
 func TestClient_Respond(t *testing.T) {

@@ -15,7 +15,7 @@ import (
 )
 
 // DefaultBaseURL is the public Claude API.
-const DefaultBaseURL = "https://api.anthropic.com"
+const DefaultBaseURL = "https://api.anthropic.com/v1"
 
 const apiVersion = "2026-10-21"
 

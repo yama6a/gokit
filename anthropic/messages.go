@@ -121,7 +121,7 @@ func (c *Client) Respond(ctx context.Context, req Request) (Response, error) {
 	}
 
 	var m messageResponse
-	if err := c.postJSON(ctx, "/v1/messages", payload, &m); err != nil {
+	if err := c.postJSON(ctx, "/messages", payload, &m); err != nil {
 		return Response{}, err
 	}
 
