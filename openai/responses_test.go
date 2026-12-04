@@ -46,7 +46,7 @@ func imageReviewRequest() Request {
 
 func TestClient_RespondJSON(t *testing.T) {
 	t.Parallel()
-	c, reqs := newTestClient(t, http.StatusOK, fixture(t, "responses_json.json"))
+	c, srv := newTestClient(t, http.StatusOK, fixture(t, "responses_json.json"))
 
 	var got imageReview
 	resp, err := c.RespondJSON(t.Context(), imageReviewRequest(), &got)
@@ -61,7 +61,7 @@ func TestClient_RespondJSON(t *testing.T) {
 		CostUSD:         0.0024,
 	}, resp)
 
-	r := <-reqs
+	r := srv.Requests()[0]
 	require.Equal(t, "/v1/responses", r.Path)
 	require.JSONEq(t, string(fixture(t, "request_messages.json")), string(r.Body))
 }
@@ -128,17 +128,17 @@ func TestClient_RespondInvalidRequest(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			c, reqs := newTestClient(t, http.StatusOK, fixture(t, "responses_completed.json"))
+			c, srv := newTestClient(t, http.StatusOK, fixture(t, "responses_completed.json"))
 
 			require.ErrorIs(t, tt.call(c), ErrInvalidRequest)
-			require.Empty(t, reqs)
+			require.Empty(t, srv.Requests())
 		})
 	}
 }
 
 func TestClient_RespondSchemaWithInput(t *testing.T) {
 	t.Parallel()
-	c, reqs := newTestClient(t, http.StatusOK, fixture(t, "responses_json.json"))
+	c, srv := newTestClient(t, http.StatusOK, fixture(t, "responses_json.json"))
 
 	_, err := c.Respond(t.Context(), Request{Model: "gpt-5-mini", Input: "Review it.", Schema: &Schema{Name: "s", Schema: map[string]any{"type": "object"}}})
 	require.NoError(t, err)
@@ -147,7 +147,7 @@ func TestClient_RespondSchemaWithInput(t *testing.T) {
 		"input": "Review it.",
 		"text": {"format": {"type": "json_schema", "name": "s", "schema": {"type": "object"}, "strict": true}},
 		"store": false
-	}`, string((<-reqs).Body))
+	}`, string(srv.Requests()[0].Body))
 }
 
 func TestParts(t *testing.T) {
@@ -164,10 +164,10 @@ func TestParts(t *testing.T) {
 
 func TestClient_RespondSchemaNotEncodable(t *testing.T) {
 	t.Parallel()
-	c, reqs := newTestClient(t, http.StatusOK, fixture(t, "responses_json.json"))
+	c, srv := newTestClient(t, http.StatusOK, fixture(t, "responses_json.json"))
 
 	_, err := c.Respond(t.Context(), Request{Model: "gpt-5-mini", Input: "Hi", Schema: &Schema{Name: "s", Schema: func() {}}})
 	_, isTypeErr := errors.AsType[*json.UnsupportedTypeError](err)
 	require.True(t, isTypeErr)
-	require.Empty(t, reqs)
+	require.Empty(t, srv.Requests())
 }

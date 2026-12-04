@@ -14,16 +14,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"github.com/yama6a/gokit/v2/fakehttp"
 	"go.uber.org/zap"
 )
-
-type recorded struct {
-	Method      string
-	Path        string
-	Auth        string
-	ContentType string
-	Body        []byte
-}
 
 func fixture(t *testing.T, name string) []byte {
 	t.Helper()
@@ -39,19 +32,14 @@ func testPrices() PriceTable {
 	}
 }
 
-// newTestClient serves one request with status and body and hands the request to the
-// returned channel.
-func newTestClient(t *testing.T, status int, body []byte) (*Client, <-chan recorded) {
+// newTestClient serves every request with status and body.
+func newTestClient(t *testing.T, status int, body []byte) (*Client, *fakehttp.Server) {
 	t.Helper()
-	reqs := make(chan recorded, 1)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b, _ := io.ReadAll(r.Body)
-		reqs <- recorded{r.Method, r.URL.Path, r.Header.Get("Authorization"), r.Header.Get("Content-Type"), b}
+	srv := fakehttp.New(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(status)
 		_, _ = w.Write(body)
 	}))
-	t.Cleanup(srv.Close)
-	return NewClient(srv.URL+"/v1/", "sk-test", srv.Client(), testPrices(), zap.NewNop()), reqs
+	return NewClient(srv.URL+"/v1/", "sk-test", srv.Client(), testPrices(), zap.NewNop()), srv
 }
 
 func TestClient_Respond(t *testing.T) {
@@ -118,17 +106,17 @@ func TestClient_Respond(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			c, reqs := newTestClient(t, http.StatusOK, fixture(t, "responses_completed.json"))
+			c, srv := newTestClient(t, http.StatusOK, fixture(t, "responses_completed.json"))
 
 			got, err := c.Respond(t.Context(), tt.req)
 			require.NoError(t, err)
 			require.Equal(t, tt.want, got)
 
-			r := <-reqs
+			r := srv.Requests()[0]
 			require.Equal(t, http.MethodPost, r.Method)
 			require.Equal(t, "/v1/responses", r.Path)
-			require.Equal(t, "Bearer sk-test", r.Auth)
-			require.Equal(t, "application/json", r.ContentType)
+			require.Equal(t, "Bearer sk-test", r.Header.Get("Authorization"))
+			require.Equal(t, "application/json", r.Header.Get("Content-Type"))
 			require.JSONEq(t, tt.wantBody, string(r.Body))
 		})
 	}
@@ -349,7 +337,7 @@ func TestClient_TransportErrors(t *testing.T) {
 
 func TestClient_GenerateImages(t *testing.T) {
 	t.Parallel()
-	c, reqs := newTestClient(t, http.StatusOK, fixture(t, "images_generate.json"))
+	c, srv := newTestClient(t, http.StatusOK, fixture(t, "images_generate.json"))
 
 	got, err := c.GenerateImages(t.Context(), ImageRequest{
 		Model:        "gpt-image-1",
@@ -374,11 +362,11 @@ func TestClient_GenerateImages(t *testing.T) {
 		CostUSD: 0.10009,
 	}, got)
 
-	r := <-reqs
+	r := srv.Requests()[0]
 	require.Equal(t, http.MethodPost, r.Method)
 	require.Equal(t, "/v1/images/generations", r.Path)
-	require.Equal(t, "Bearer sk-test", r.Auth)
-	require.Equal(t, "application/json", r.ContentType)
+	require.Equal(t, "Bearer sk-test", r.Header.Get("Authorization"))
+	require.Equal(t, "application/json", r.Header.Get("Content-Type"))
 	require.JSONEq(t, `{
 		"model": "gpt-image-1",
 		"prompt": "A misty fjord at dawn, flat illustration",
@@ -393,12 +381,12 @@ func TestClient_GenerateImages(t *testing.T) {
 
 func TestClient_GenerateImagesOmitsEmptyFields(t *testing.T) {
 	t.Parallel()
-	c, reqs := newTestClient(t, http.StatusOK, fixture(t, "images_generate.json"))
+	c, srv := newTestClient(t, http.StatusOK, fixture(t, "images_generate.json"))
 
 	_, err := c.GenerateImages(t.Context(), ImageRequest{Model: "gpt-image-1", Prompt: "Brighter"})
 	require.ErrorIs(t, err, ErrImageCount)
 
-	require.JSONEq(t, `{"model": "gpt-image-1", "prompt": "Brighter"}`, string((<-reqs).Body))
+	require.JSONEq(t, `{"model": "gpt-image-1", "prompt": "Brighter"}`, string(srv.Requests()[0].Body))
 }
 
 type formPart struct {
@@ -430,7 +418,7 @@ func readMultipart(t *testing.T, contentType string, body []byte) []formPart {
 
 func TestClient_EditImages(t *testing.T) {
 	t.Parallel()
-	c, reqs := newTestClient(t, http.StatusOK, fixture(t, "images_edit.json"))
+	c, srv := newTestClient(t, http.StatusOK, fixture(t, "images_edit.json"))
 
 	got, err := c.EditImages(t.Context(), ImageEditRequest{
 		ImageRequest: ImageRequest{
@@ -464,10 +452,10 @@ func TestClient_EditImages(t *testing.T) {
 		CostUSD: 0.177985,
 	}, got)
 
-	r := <-reqs
+	r := srv.Requests()[0]
 	require.Equal(t, http.MethodPost, r.Method)
 	require.Equal(t, "/v1/images/edits", r.Path)
-	require.Equal(t, "Bearer sk-test", r.Auth)
+	require.Equal(t, "Bearer sk-test", r.Header.Get("Authorization"))
 	require.Equal(t, []formPart{
 		{FormName: "model", Data: "gpt-image-1"},
 		{FormName: "prompt", Data: "Put the mug on the boat deck"},
@@ -480,12 +468,12 @@ func TestClient_EditImages(t *testing.T) {
 		{FormName: "image[]", FileName: "mug.png", ContentType: "image/png", Data: "mug-bytes"},
 		{FormName: "image[]", FileName: `boat "deck".webp`, ContentType: "image/webp", Data: "boat-bytes"},
 		{FormName: "image[]", FileName: "raw", ContentType: "application/octet-stream", Data: "raw-bytes"},
-	}, readMultipart(t, r.ContentType, r.Body))
+	}, readMultipart(t, r.Header.Get("Content-Type"), r.Body))
 }
 
 func TestClient_EditImagesOmitsEmptyFields(t *testing.T) {
 	t.Parallel()
-	c, reqs := newTestClient(t, http.StatusOK, fixture(t, "images_edit.json"))
+	c, srv := newTestClient(t, http.StatusOK, fixture(t, "images_edit.json"))
 
 	_, err := c.EditImages(t.Context(), ImageEditRequest{
 		ImageRequest: ImageRequest{Model: "gpt-image-1", Prompt: "Brighter"},
@@ -493,12 +481,12 @@ func TestClient_EditImagesOmitsEmptyFields(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	r := <-reqs
+	r := srv.Requests()[0]
 	require.Equal(t, []formPart{
 		{FormName: "model", Data: "gpt-image-1"},
 		{FormName: "prompt", Data: "Brighter"},
 		{FormName: "image[]", FileName: "a.png", ContentType: "image/png", Data: "a"},
-	}, readMultipart(t, r.ContentType, r.Body))
+	}, readMultipart(t, r.Header.Get("Content-Type"), r.Body))
 }
 
 func TestClient_ImageErrors(t *testing.T) {
