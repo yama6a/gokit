@@ -14,6 +14,8 @@ go get github.com/yama6a/gokit/v2@latest
 | `anthropic` | Claude client on `net/http`: Messages API for text with JSON schema output and inline image input, usage and cost per call. |
 | `pgretry` | `*sql.DB` on the pgx driver that retries a failed dial for up to 15 s, for example while a CloudNativePG switchover has no primary. Never retries once a statement may have reached the server. |
 | `pglock` | Postgres session advisory lock. `Acquire` and `Release` for one-off work such as migrations. `Run` keeps a function running while this process holds the lock, so one replica at a time runs a worker loop. |
+| `pgstore` | Postgres code every service store shares: `Open` with dial retry, pool caps and timestamptz in UTC, `Migrate` under an advisory lock, `WithTx`, `Query`, `Collect`, constraint error checks and paged `List`. |
+| `pgstoretest` | Test-only. `NewDB` hands a test its own database, migrated with `pgstore.Migrate`, through `pgsandbox`. |
 | `zapx` | zap logger with JSON on stdout. Cores that redact secret fields, and `WithSink` to add a store such as a database table to an existing logger. |
 | `httpserver` | Root mux with `/healthz`, `/readyz` and `/metrics`, request middleware with panic recovery, bearer auth, CORS, RFC 9457 problems with an optional code, JSON answers, server timeouts with defaults, graceful shutdown. |
 | `httpclient` | `Send` runs a request and returns the body of a 2xx answer. An answer over the limit returns `ErrTooLarge`. Another status returns a `*StatusError` with status, headers and body. |
@@ -133,6 +135,42 @@ pglock.Run(ctx, db, workerLockKey, logger, func(ctx context.Context) error {
 - `Run` then queues for the lock again, with a wait from 1 s doubling to 10 s. It logs at WARN, and at ERROR once the outage passes 1 minute. A CloudNativePG switchover takes about 10 s.
 - When the function returns before `ctx` ends, `Run` releases the lock, logs the error and queues again after 1 s.
 - Each lock holds one connection of the pool. Size `SetMaxOpenConns` for it.
+
+## pgstore
+
+Each service embeds its sql-migrate files in a `migrations` folder and passes that `embed.FS` as is.
+
+```go
+//go:embed migrations/*.sql
+var FS embed.FS
+```
+
+```go
+db, err := pgstore.Open(ctx, dsn, 10, logger)
+if err != nil {
+	return err
+}
+if err := pgstore.Migrate(ctx, db, data.FS, migrationLockKey, logger); err != nil {
+	return err
+}
+
+res, err := pgstore.List(ctx, db, pgstore.Page{Offset: 20, Limit: 10}, scanUser,
+	`SELECT id, email FROM users WHERE role = $1 ORDER BY email`, role)
+```
+
+```go
+func TestUsers(t *testing.T) {
+	db := pgstoretest.NewDB(t, 19, data.FS)
+	// ...
+}
+```
+
+- `Open` pings for up to 30 s, which outlasts a CloudNativePG switchover. Open and idle connections are both capped at `maxConns`.
+- `Open` scans every timestamptz in UTC. Tests that compare whole structs build their times in `time.UTC`.
+- `Migrate` holds one connection for the lock while sql-migrate runs on a second. It logs INFO "migrations applied" with `count`.
+- `Page.Limit` 0 means no limit. `List` counts all rows in a second query.
+- `IsConflict` covers unique, foreign key and exclusion violations: 23505, 23503 and 23P01. Each service maps it to its own error.
+- `pgstoretest.NewDB` migrates one template database per set of migration files. Each test gets a copy of it. `pgsandbox` needs `PGSANDBOX_DSN` or a Docker daemon.
 
 ## LLM clients
 
