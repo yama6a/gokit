@@ -9,7 +9,7 @@ import (
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 
-	"github.com/yama6a/gokit/zapx"
+	"github.com/yama6a/gokit/v2/zapx"
 )
 
 const redacted = "[REDACTED]"
