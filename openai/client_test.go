@@ -421,16 +421,14 @@ func TestClient_EditImages(t *testing.T) {
 	c, srv := newTestClient(t, http.StatusOK, fixture(t, "images_edit.json"))
 
 	got, err := c.EditImages(t.Context(), ImageEditRequest{
-		ImageRequest: ImageRequest{
-			Model:        "gpt-image-1",
-			Prompt:       "Put the mug on the boat deck",
-			Size:         "1024x1024",
-			Quality:      "high",
-			N:            1,
-			Background:   "opaque",
-			OutputFormat: "jpeg",
-			Complexity:   "medium",
-		},
+		Model:        "gpt-image-1",
+		Prompt:       "Put the mug on the boat deck",
+		Size:         "1024x1024",
+		Quality:      "high",
+		N:            1,
+		Background:   "opaque",
+		OutputFormat: "jpeg",
+		Complexity:   "medium",
 		Images: []NamedImage{
 			{Name: "mug.png", MimeType: "image/png", Data: []byte("mug-bytes")},
 			{Name: `boat "deck".webp`, MimeType: "image/webp", Data: []byte("boat-bytes")},
@@ -476,8 +474,8 @@ func TestClient_EditImagesOmitsEmptyFields(t *testing.T) {
 	c, srv := newTestClient(t, http.StatusOK, fixture(t, "images_edit.json"))
 
 	_, err := c.EditImages(t.Context(), ImageEditRequest{
-		ImageRequest: ImageRequest{Model: "gpt-image-1", Prompt: "Brighter"},
-		Images:       []NamedImage{{Name: "a.png", MimeType: "image/png", Data: []byte("a")}},
+		Model: "gpt-image-1", Prompt: "Brighter",
+		Images: []NamedImage{{Name: "a.png", MimeType: "image/png", Data: []byte("a")}},
 	})
 	require.NoError(t, err)
 
@@ -545,7 +543,7 @@ func TestClient_ImageErrors(t *testing.T) {
 			status:  http.StatusInternalServerError,
 			fixture: "error_server.json",
 			call: func(ctx context.Context, c *Client) (ImageResult, error) {
-				return c.EditImages(ctx, ImageEditRequest{ImageRequest: ImageRequest{Model: "gpt-image-1", Prompt: "p"}})
+				return c.EditImages(ctx, ImageEditRequest{Model: "gpt-image-1", Prompt: "p"})
 			},
 			wantAPIErr: true,
 		},

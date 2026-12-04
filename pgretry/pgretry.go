@@ -74,8 +74,7 @@ func (c *connector) Connect(ctx context.Context) (driver.Conn, error) {
 }
 
 func retryable(err error) bool {
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) {
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok {
 		return pgErr.Code == cannotConnectNow
 	}
 	var connectErr *pgconn.ConnectError
