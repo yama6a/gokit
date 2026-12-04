@@ -3,6 +3,7 @@ package anthropic
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -99,7 +100,7 @@ type messageResponse struct {
 }
 
 // Respond sends req. On ErrIncomplete and ErrRefused it still returns the Response, so the
-// caller can record the usage and cost of the call.
+// caller can record the usage and cost of the call. On ErrIncomplete, Text holds the partial answer.
 func (c *Client) Respond(ctx context.Context, req Request) (Response, error) {
 	content := make([]contentBlock, 0, len(req.Images)+1)
 	for _, img := range req.Images {
@@ -128,18 +129,21 @@ func (c *Client) Respond(ctx context.Context, req Request) (Response, error) {
 	resp := Response{ID: m.ID, Model: m.Model, Usage: usage}
 	resp.CostUSD = usage.USD(c.price(req.Model))
 
-	if err := m.stopError(); err != nil {
-		return resp, err
+	err := m.stopError()
+	if !errors.Is(err, ErrRefused) {
+		resp.Text = m.text()
 	}
+	return resp, err
+}
 
-	var text strings.Builder
-	for _, b := range m.Content {
-		if b.Type == "text" {
-			text.WriteString(b.Text)
+func (m messageResponse) text() string {
+	var b strings.Builder
+	for _, c := range m.Content {
+		if c.Type == "text" {
+			b.WriteString(c.Text)
 		}
 	}
-	resp.Text = text.String()
-	return resp, nil
+	return b.String()
 }
 
 func (m messageResponse) stopError() error {

@@ -134,6 +134,31 @@ pglock.Run(ctx, db, workerLockKey, logger, func(ctx context.Context) error {
 - When the function returns before `ctx` ends, `Run` releases the lock, logs the error and queues again after 1 s.
 - Each lock holds one connection of the pool. Size `SetMaxOpenConns` for it.
 
+## LLM clients
+
+`openai`, `gemini` and `anthropic` share one shape. Each provider package has its own `RetryOn`. Put it in the retry policy of the client for that provider:
+
+```go
+hc := &http.Client{Transport: retryhttp.New(nil, retryhttp.WithDefaultPolicy(retryhttp.Policy{
+	Attempts: 3, Base: time.Second, Max: 30 * time.Second,
+	RetryOn: openai.RetryOn,
+}))}
+c := openai.NewClient(openai.DefaultBaseURL, apiKey, hc, prices, logger)
+resp, err := c.Respond(ctx, openai.Request{Model: "gpt-5-mini", Input: "Hello"})
+```
+
+- **Quota rule.** An exhausted quota fails the same way until the provider resets it or someone pays. `APIError.QuotaExhausted` reports it, `Retryable` is false for it, and `RetryOn` does not retry it. `retryhttp.DefaultRetryOn` sees only the status and retries every 429.
+
+  | Package | Exhausted quota |
+  |---|---|
+  | `openai` | 429 with code `insufficient_quota`, `project_spend_limit_exceeded`, `organization_spend_limit_exceeded`, `organization_usage_limit_exceeded` or `credit_balance_exhausted`, or type `insufficient_quota` |
+  | `gemini` | 429 with code `quota_exceeded`, or 402 for a used-up Prepay credit balance |
+  | `anthropic` | 429 with `error.details.error_code` `enforced_spend_limit_reached` or `contract_spend_limit_reached`, 402 with `linked_organization_spend_limit_reached` |
+
+- **`ParseAPIError`** turns the status and body of a non-200 answer into an `*APIError`, for callers that send their own requests to the same API.
+- **`ErrIncomplete`** comes with the result, so the caller can record usage and cost. In `openai` and `anthropic`, `Response.Text` holds the partial answer.
+- **`openai.StrictObject`** builds a strict JSON schema object: every property required, no other property allowed.
+
 ## Releases
 
 Every merge to `main` tags a release. A `release:major` or `release:minor` label on the PR picks the bump, patch otherwise.

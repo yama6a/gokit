@@ -128,9 +128,10 @@ func TestClient_Respond_StopReasons(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		fixture string
-		wantErr error
-		wantMsg string
+		fixture  string
+		wantErr  error
+		wantMsg  string
+		wantText string
 	}{
 		{
 			fixture: "message_refusal.json",
@@ -143,14 +144,16 @@ func TestClient_Respond_StopReasons(t *testing.T) {
 			wantMsg: `anthropic: model refused the request: category "": `,
 		},
 		{
-			fixture: "message_max_tokens.json",
-			wantErr: ErrIncomplete,
-			wantMsg: `anthropic: answer incomplete: stop reason "max_tokens"`,
+			fixture:  "message_max_tokens.json",
+			wantErr:  ErrIncomplete,
+			wantMsg:  `anthropic: answer incomplete: stop reason "max_tokens"`,
+			wantText: `{"text":"Riksbanken`,
 		},
 		{
-			fixture: "message_context_exceeded.json",
-			wantErr: ErrIncomplete,
-			wantMsg: `anthropic: answer incomplete: stop reason "model_context_window_exceeded"`,
+			fixture:  "message_context_exceeded.json",
+			wantErr:  ErrIncomplete,
+			wantMsg:  `anthropic: answer incomplete: stop reason "model_context_window_exceeded"`,
+			wantText: `{"text":"Riksbanken`,
 		},
 	}
 	for _, tt := range tests {
@@ -162,7 +165,7 @@ func TestClient_Respond_StopReasons(t *testing.T) {
 
 			require.ErrorIs(t, err, tt.wantErr)
 			require.EqualError(t, err, tt.wantMsg)
-			require.Empty(t, got.Text)
+			require.Equal(t, tt.wantText, got.Text)
 			require.Equal(t, Usage{InputTokens: 100, OutputTokens: 50}, got.Usage)
 			require.InDelta(t, (100*2+50*10)/1e6, got.CostUSD, 1e-12)
 		})

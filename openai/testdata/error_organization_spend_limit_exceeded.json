@@ -1,0 +1,8 @@
+{
+  "error": {
+    "message": "You have reached the spend limit of your organization.",
+    "type": "requests",
+    "param": null,
+    "code": "organization_spend_limit_exceeded"
+  }
+}

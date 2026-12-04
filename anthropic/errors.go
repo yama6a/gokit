@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
+	"github.com/yama6a/gokit/v2/internal/httpbody"
+	"github.com/yama6a/gokit/v2/retryhttp"
 )
 
 var (
@@ -14,9 +17,6 @@ var (
 	// ErrRefused is returned when the model declines the request.
 	ErrRefused = errors.New("anthropic: model refused the request")
 )
-
-// spendCapCode marks the 429 of a monthly spend cap, which lasts until the next month.
-const spendCapCode = "enforced_spend_limit_reached"
 
 var _ error = (*APIError)(nil)
 
@@ -32,16 +32,35 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("anthropic: status %d: %s (type %q, code %q)", e.Status, e.Message, e.Type, e.Code)
 }
 
-// Retryable reports whether the same request may succeed later: true for 429 and 5xx,
-// false for a reached monthly spend cap, which Claude also reports as 429.
-func (e *APIError) Retryable() bool {
-	if e.Code == spendCapCode {
-		return false
+// QuotaExhausted reports whether a spend cap or spend limit is reached, or the credit is used up.
+// Claude reports the tier spend cap and the contract spend limit as a 429, the linked organization's limit as a 402.
+func (e *APIError) QuotaExhausted() bool {
+	// https://platform.claude.com/docs/en/api/messages lists the codes under Errors.
+	switch e.Code {
+	case "enforced_spend_limit_reached", "contract_spend_limit_reached", "linked_organization_spend_limit_reached":
+		return true
 	}
-	return e.Status == http.StatusTooManyRequests || e.Status >= http.StatusInternalServerError
+	return false
 }
 
-func newAPIError(status int, body []byte) *APIError {
+// Retryable reports whether the same request may succeed later: true for 429 and 5xx,
+// unless the quota is exhausted.
+func (e *APIError) Retryable() bool {
+	return !e.QuotaExhausted() && (e.Status == http.StatusTooManyRequests || e.Status >= http.StatusInternalServerError)
+}
+
+// RetryOn is a retryhttp.Policy RetryOn. It reads at most 64 KiB of a 429 body and puts them back.
+// It returns false when the body reports an exhausted quota, else it returns retryhttp.DefaultRetryOn.
+func RetryOn(resp *http.Response, err error) bool {
+	if err == nil && resp.StatusCode == http.StatusTooManyRequests &&
+		ParseAPIError(resp.StatusCode, httpbody.Peek(resp)).QuotaExhausted() {
+		return false
+	}
+	return retryhttp.DefaultRetryOn(resp, err)
+}
+
+// ParseAPIError reads the body of a non-200 answer. A body that is not the API's JSON error becomes the Message.
+func ParseAPIError(status int, body []byte) *APIError {
 	var e struct {
 		Error struct {
 			Type    string `json:"type"`
