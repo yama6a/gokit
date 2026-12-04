@@ -17,9 +17,38 @@ go get github.com/yama6a/gokit/v2@latest
 | `httpserver` | Root mux with `/healthz`, `/readyz` and `/metrics`, request middleware, bearer auth, RFC 9457 problems with an optional code, server timeouts with defaults, graceful shutdown. |
 | `secretbox` | AES-256-GCM seal and open with a base64 32-byte key. |
 | `googleid` | Verifies a Google ID token: signature, issuer, audience, expiry and a verified email. |
+| `flagenv` | Fills a `flag.FlagSet` from environment variables, then from the command line. The usage of each flag names its variable. `List` is a comma-separated flag value. |
+| `promreg` | Prometheus registry with the Go, process and build-info collectors. |
+| `jobmetrics` | Run count, duration and last-success time of a background job, labelled by `task`. Tasks of one namespace share the vectors. |
 
 - No package holds global state. Every constructor takes its dependencies, including the logger.
 - `openai`, `gemini` and `anthropic` do not retry. Give them an `*http.Client` whose transport is `retryhttp`.
+
+## Config and metrics
+
+```go
+fs := flag.NewFlagSet("alerts-api", flag.ContinueOnError)
+fs.StringVar(&c.DatabaseURL, "database-url", "", "Postgres URL")
+fs.TextVar(&c.LogLevel, "log-level", zapcore.InfoLevel, "debug, info, warn or error")
+fs.Var((*flagenv.List)(&c.AllowedEmails), "allowed-emails", "comma-separated emails")
+
+env := flagenv.Env{
+	Prefix: "ALERTS_", // --log-level reads ALERTS_LOG_LEVEL
+	Rename: map[string]string{"database-url": "DATABASE_URL"},
+	Lookup: os.LookupEnv,
+}
+if err := env.Parse(fs, os.Args[1:]); err != nil {
+	return err // a bad log level stops the start
+}
+
+reg := promreg.New()
+poll := jobmetrics.New(reg, "alerts", "grafana_poll")
+start := time.Now()
+err := pollOnce(ctx)
+poll.Observe(start, err)
+```
+
+The `jobmetrics` label is `task`. Prometheus renames an app label `job` to `exported_job`.
 
 ## Releases
 
