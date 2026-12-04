@@ -2,26 +2,16 @@ package anthropic
 
 import (
 	"context"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"github.com/yama6a/gokit/v2/fakehttp"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 )
-
-type recorded struct {
-	Method      string
-	Path        string
-	APIKey      string
-	Version     string
-	ContentType string
-	Body        []byte
-}
 
 func fixture(t *testing.T, name string) []byte {
 	t.Helper()
@@ -34,22 +24,14 @@ func testPrices() PriceTable {
 	return PriceTable{"claude-sonnet-5-5": {Input: 2, Output: 10}}
 }
 
-// newTestClient serves one request with status and body and hands the request to the
-// returned channel.
-func newTestClient(t *testing.T, status int, body []byte, logger *zap.Logger) (*Client, <-chan recorded) {
+// newTestClient serves every request with status and body.
+func newTestClient(t *testing.T, status int, body []byte, logger *zap.Logger) (*Client, *fakehttp.Server) {
 	t.Helper()
-	reqs := make(chan recorded, 1)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b, _ := io.ReadAll(r.Body)
-		reqs <- recorded{
-			r.Method, r.URL.Path, r.Header.Get("X-Api-Key"), r.Header.Get("Anthropic-Version"),
-			r.Header.Get("Content-Type"), b,
-		}
+	srv := fakehttp.New(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(status)
 		_, _ = w.Write(body)
 	}))
-	t.Cleanup(srv.Close)
-	return NewClient(srv.URL+"/v1/", "sk-test", srv.Client(), testPrices(), logger), reqs
+	return NewClient(srv.URL+"/v1/", "sk-test", srv.Client(), testPrices(), logger), srv
 }
 
 func TestClient_Respond(t *testing.T) {
@@ -118,17 +100,17 @@ func TestClient_Respond(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			c, reqs := newTestClient(t, http.StatusOK, fixture(t, "message_completed.json"), zap.NewNop())
+			c, srv := newTestClient(t, http.StatusOK, fixture(t, "message_completed.json"), zap.NewNop())
 
 			got, err := c.Respond(context.Background(), tt.req)
 			require.NoError(t, err)
 
-			req := <-reqs
+			req := srv.Requests()[0]
 			require.Equal(t, http.MethodPost, req.Method)
 			require.Equal(t, "/v1/messages", req.Path)
-			require.Equal(t, "sk-test", req.APIKey)
-			require.Equal(t, "2026-10-21", req.Version)
-			require.Equal(t, "application/json", req.ContentType)
+			require.Equal(t, "sk-test", req.Header.Get("X-Api-Key"))
+			require.Equal(t, "2026-10-21", req.Header.Get("Anthropic-Version"))
+			require.Equal(t, "application/json", req.Header.Get("Content-Type"))
 			require.JSONEq(t, tt.wantBody, string(req.Body))
 
 			require.Equal(t, Response{

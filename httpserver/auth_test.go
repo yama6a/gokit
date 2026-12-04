@@ -54,3 +54,38 @@ func TestBearerAuth(t *testing.T) {
 		})
 	}
 }
+
+func TestBearerToken(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		header    string
+		wantToken string
+		wantOK    bool
+	}{
+		{name: "token", header: "Bearer s3cret", wantToken: "s3cret", wantOK: true},
+		{name: "missing header"},
+		{name: "empty token", header: "Bearer "},
+		{name: "bare scheme", header: "Bearer"},
+		{name: "other scheme", header: "Basic s3cret"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			req := newRequest(t, http.MethodGet, "/x")
+			if tt.header != "" {
+				req.Header.Set("Authorization", tt.header)
+			}
+
+			token, ok := httpserver.BearerToken(req)
+
+			require.Equal(t, tt.wantOK, ok)
+			if ok {
+				require.Equal(t, tt.wantToken, token)
+			}
+		})
+	}
+}
