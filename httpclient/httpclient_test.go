@@ -19,7 +19,7 @@ func send(t *testing.T, h http.HandlerFunc, limit int64) ([]byte, error) {
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL, nil)
 	require.NoError(t, err)
 
-	return httpclient.Send(srv.Client(), req, limit) //nolint:wrapcheck // the test reads the raw error
+	return httpclient.Send(srv.Client(), req, limit)
 }
 
 func TestSend_ReturnsA2xxBody(t *testing.T) {

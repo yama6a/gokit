@@ -26,7 +26,7 @@ func Migrate(ctx context.Context, db *sql.DB, fsys fs.FS, lockKey int64, logger 
 
 	l, err := pglock.Acquire(ctx, db, lockKey, logger)
 	if err != nil {
-		return err //nolint:wrapcheck // pglock already names the lock step
+		return err
 	}
 	defer l.Release() //nolint:contextcheck // Release unlocks with a timeout of its own, also after ctx ends.
 

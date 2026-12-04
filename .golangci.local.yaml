@@ -1,6 +1,8 @@
 linters:
   settings:
     wrapcheck:
+      ignore-package-globs:
+        - github.com/yama6a/gokit/**
       extra-ignore-sigs:
         - fault.New( # wraps a class of fault, as fmt.Errorf with %w does
         - fault.Newf( # wraps a class of fault, as fmt.Errorf with %w does
