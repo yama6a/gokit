@@ -12,6 +12,10 @@ import (
 
 const (
 	defaultReadHeaderTimeout = 10 * time.Second
+	defaultReadTimeout       = 30 * time.Second
+	defaultWriteTimeout      = 60 * time.Second
+	defaultIdleTimeout       = 2 * time.Minute
+	defaultDrainTimeout      = 20 * time.Second
 	readyTimeout             = 5 * time.Second
 )
 
@@ -27,16 +31,18 @@ type Options struct {
 	// API serves every path the probes and metrics do not. Nil answers 404.
 	API http.Handler
 	// DrainTimeout is how long Run waits for in-flight requests after its context ends.
+	// Zero means 20 seconds. Negative means no limit.
 	DrainTimeout time.Duration
 	// ReadHeaderTimeout bounds reading the request headers. Zero means 10 seconds.
+	// Negative means no limit.
 	ReadHeaderTimeout time.Duration
-	// ReadTimeout bounds reading the whole request. Zero means no limit.
+	// ReadTimeout bounds reading the whole request. Zero means 30 seconds. Negative means no limit.
 	ReadTimeout time.Duration
 	// WriteTimeout bounds the time from the end of the request headers to the end of the
-	// response. Zero means no limit.
+	// response. Zero means 60 seconds. Negative means no limit.
 	WriteTimeout time.Duration
 	// IdleTimeout bounds the wait for the next request on a keep-alive connection. Zero
-	// means ReadTimeout, as in net/http.
+	// means 2 minutes. Negative means no limit.
 	IdleTimeout time.Duration
 	Logger      *zap.Logger
 }
@@ -51,11 +57,21 @@ func New(opts Options) *Server {
 	if opts.Logger == nil {
 		opts.Logger = zap.NewNop()
 	}
-	if opts.ReadHeaderTimeout == 0 {
-		opts.ReadHeaderTimeout = defaultReadHeaderTimeout
-	}
+	opts.ReadHeaderTimeout = orDefault(opts.ReadHeaderTimeout, defaultReadHeaderTimeout)
+	opts.ReadTimeout = orDefault(opts.ReadTimeout, defaultReadTimeout)
+	opts.WriteTimeout = orDefault(opts.WriteTimeout, defaultWriteTimeout)
+	opts.IdleTimeout = orDefault(opts.IdleTimeout, defaultIdleTimeout)
+	opts.DrainTimeout = orDefault(opts.DrainTimeout, defaultDrainTimeout)
 
 	return &Server{opts: opts}
+}
+
+func orDefault(d, def time.Duration) time.Duration {
+	if d == 0 {
+		return def
+	}
+
+	return d
 }
 
 // Handler returns the root handler that Run serves.
@@ -137,8 +153,13 @@ func (s *Server) Run(ctx context.Context) error {
 
 	s.opts.Logger.Info("shutting down", zap.Duration("drain_timeout", s.opts.DrainTimeout))
 
-	drainCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.opts.DrainTimeout)
-	defer cancel()
+	drainCtx := context.WithoutCancel(ctx)
+	if s.opts.DrainTimeout > 0 {
+		var cancel context.CancelFunc
+
+		drainCtx, cancel = context.WithTimeout(drainCtx, s.opts.DrainTimeout)
+		defer cancel()
+	}
 
 	err := srv.Shutdown(drainCtx)
 	if err != nil {
