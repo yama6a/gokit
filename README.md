@@ -14,7 +14,7 @@ go get github.com/yama6a/gokit/v2@latest
 | `anthropic` | Claude client on `net/http`: Messages API for text with JSON schema output and inline image input, usage and cost per call. |
 | `pgretry` | `*sql.DB` on the pgx driver that retries a failed dial for up to 15 s, for example while a CloudNativePG switchover has no primary. Never retries once a statement may have reached the server. |
 | `zapx` | zap logger with JSON on stdout. Cores that redact secret fields, and `WithSink` to add a store such as a database table to an existing logger. |
-| `httpserver` | Root mux with `/healthz`, `/readyz` and `/metrics`, request middleware, bearer auth, RFC 9457 problems with an optional code, server timeouts with defaults, graceful shutdown. |
+| `httpserver` | Root mux with `/healthz`, `/readyz` and `/metrics`, request middleware with panic recovery, bearer auth, CORS, RFC 9457 problems with an optional code, JSON answers, server timeouts with defaults, graceful shutdown. |
 | `httpclient` | `Send` runs a request and returns the body of a 2xx answer. An answer over the limit returns `ErrTooLarge`. Another status returns a `*StatusError` with status, headers and body. |
 | `turnstile` | Verifies a Cloudflare Turnstile token. Checks the host and the allowed actions when set, bounds the answer, and tells a rejected token (`ErrFailed`) from an unreachable Cloudflare (`ErrUnavailable`). |
 | `fakehttp` | Test-only recording fake HTTP server. See the section below. |
@@ -77,6 +77,31 @@ poll.Observe(start, err)
 ```
 
 The `jobmetrics` label is `task`. Prometheus renames an app label `job` to `exported_job`.
+
+## httpserver
+
+```go
+r := chi.NewRouter()
+r.Use(httpserver.Middleware(logger)...)
+r.Use(httpserver.CORS(cors.Options{AllowedOrigins: origins}))
+r.Use(auth)
+r.NotFound(httpserver.NotFound)
+r.MethodNotAllowed(httpserver.MethodNotAllowed)
+api := gen.HandlerWithOptions(h, gen.ChiServerOptions{BaseRouter: r, ErrorHandlerFunc: httpserver.BadParameter})
+
+srv := httpserver.New(httpserver.Options{Addr: ":8080", API: api, Logger: logger})
+err := srv.Run(ctx)
+```
+
+| Helper | What it does |
+|---|---|
+| `Middleware` | Request ID, one INFO log line per request, panic recovery. A panic logs at ERROR with its stack and request ID, and answers a 500 problem. |
+| `CORS` | `github.com/go-chi/cors` with the given options. It answers a preflight with 204 before later middleware, because a preflight carries no credentials. |
+| `NotFound`, `MethodNotAllowed`, `BadParameter` | 404, 405 and 400 problems for the chi router and the oapi-codegen parameter binder. |
+| `WriteProblem` | RFC 9457 `application/problem+json` answer. |
+| `WriteJSON` | Encodes the whole value before it writes. An encode failure answers a 500 problem, never a cut-off 200. |
+| `BearerAuth`, `BearerToken` | Bearer token check, and the token of an `Authorization: Bearer` header. |
+| `ClientIP` | `Cf-Connecting-Ip`, else the peer address. Use it only behind Cloudflare, because any client can set that header. |
 
 ## Releases
 

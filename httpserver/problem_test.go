@@ -2,6 +2,7 @@ package httpserver_test
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -66,4 +67,44 @@ func TestWriteProblem_OmitsEmptyOptionalFields(t *testing.T) {
 	httpserver.WriteProblem(rec, httpserver.Problem{Status: http.StatusBadRequest})
 
 	require.JSONEq(t, `{"type":"about:blank","title":"Bad Request","status":400}`, rec.Body.String())
+}
+
+func TestRouteProblems(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		write func(http.ResponseWriter, *http.Request)
+		want  string
+	}{
+		{
+			name:  "not found",
+			write: httpserver.NotFound,
+			want:  `{"type":"about:blank","title":"Not Found","status":404,"detail":"no such route","instance":"/v1/x"}`,
+		},
+		{
+			name:  "method not allowed",
+			write: httpserver.MethodNotAllowed,
+			want:  `{"type":"about:blank","title":"Method Not Allowed","status":405,"detail":"method not allowed on this route","instance":"/v1/x"}`,
+		},
+		{
+			name: "bad parameter",
+			write: func(w http.ResponseWriter, r *http.Request) {
+				httpserver.BadParameter(w, r, errors.New(`invalid format for parameter id`))
+			},
+			want: `{"type":"about:blank","title":"Bad Request","status":400,"detail":"invalid format for parameter id","instance":"/v1/x"}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rec := httptest.NewRecorder()
+			tt.write(rec, newRequest(t, http.MethodGet, "/v1/x"))
+
+			require.Equal(t, "application/problem+json", rec.Header().Get("Content-Type"))
+			require.JSONEq(t, tt.want, rec.Body.String())
+		})
+	}
 }
