@@ -56,3 +56,33 @@ func TestCORS(t *testing.T) {
 		})
 	}
 }
+
+func TestCORSOrigins(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		origins   []string
+		wantAllow string
+	}{
+		{name: "nil list allows no origin"},
+		{name: "empty list allows no origin", origins: []string{}},
+		{name: "star allows every origin", origins: []string{"*"}, wantAllow: "*"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			next := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
+			h := httpserver.CORS(cors.Options{AllowedOrigins: tt.origins})(next)
+
+			req := newRequest(t, http.MethodGet, "/x")
+			req.Header.Set("Origin", "https://any.example")
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+
+			require.Equal(t, tt.wantAllow, rec.Header().Get("Access-Control-Allow-Origin"))
+		})
+	}
+}

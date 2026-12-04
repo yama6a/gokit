@@ -101,7 +101,7 @@ err := srv.Run(ctx)
 | Helper | What it does |
 |---|---|
 | `Middleware` | Request ID, one INFO log line per request, panic recovery. A panic logs at ERROR with its stack and request ID, and answers a 500 problem. |
-| `CORS` | `github.com/go-chi/cors` with the given options. It answers a preflight with 204 before later middleware, because a preflight carries no credentials. |
+| `CORS` | `github.com/go-chi/cors` with the given options. It answers a preflight with 204 before later middleware, because a preflight carries no credentials. An empty `AllowedOrigins` with no `AllowOriginFunc` allows no origin, so pass `[]string{"*"}` to allow every origin. |
 | `NotFound`, `MethodNotAllowed`, `BadParameter` | 404, 405 and 400 problems for the chi router and the oapi-codegen parameter binder. |
 | `WriteProblem` | RFC 9457 `application/problem+json` answer. |
 | `WriteJSON` | Encodes the whole value before it writes. An encode failure answers a 500 problem, never a cut-off 200. |
