@@ -1,4 +1,9 @@
 linters:
+  settings:
+    wrapcheck:
+      extra-ignore-sigs:
+        - fault.New( # wraps a class of fault, as fmt.Errorf with %w does
+        - fault.Newf( # wraps a class of fault, as fmt.Errorf with %w does
   exclusions:
     rules:
       # The OpenAI, Gemini and Anthropic APIs use snake_case JSON.
