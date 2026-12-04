@@ -17,6 +17,7 @@ go get github.com/yama6a/gokit/v2@latest
 | `zapx` | zap logger with JSON on stdout. Cores that redact secret fields, and `WithSink` to add a store such as a database table to an existing logger. |
 | `httpserver` | Root mux with `/healthz`, `/readyz` and `/metrics`, request middleware with panic recovery, bearer auth, CORS, RFC 9457 problems with an optional code, JSON answers, a strict JSON body decoder, server timeouts with defaults, graceful shutdown. |
 | `fault` | Error classes such as `ErrNotFound` and `ErrInvalid`, the HTTP status of each, and a client-safe detail text. |
+| `oapivalidate` | Middleware that checks each request against an OpenAPI spec and answers a broken request with a problem. |
 | `httpclient` | `Send` runs a request and returns the body of a 2xx answer. An answer over the limit returns `ErrTooLarge`. Another status returns a `*StatusError` with status, headers and body. |
 | `turnstile` | Verifies a Cloudflare Turnstile token. Checks the host and the allowed actions when set, bounds the answer, and tells a rejected token (`ErrFailed`) from an unreachable Cloudflare (`ErrUnavailable`). |
 | `fakehttp` | Test-only recording fake HTTP server. See the section below. |
@@ -139,6 +140,31 @@ func (h *Handlers) writeError(w http.ResponseWriter, r *http.Request, err error)
 
 - `New` accepts any error as the class. An app keeps a class that has no status, such as a job error that no retry can fix, in its own code.
 - `Detail` returns `""` when no error in the chain came from `New` or `Newf`.
+
+## oapivalidate
+
+```go
+spec, err := gen.GetSpec()
+if err != nil {
+	return err
+}
+r.Use(limitBody) // http.MaxBytesReader, so a large body answers 413
+r.Use(oapivalidate.Middleware(spec, oapivalidate.Options{Prefix: "/api", Logger: logger}))
+```
+
+| Request | Status | Detail |
+|---|---|---|
+| Body over the `http.MaxBytesReader` limit | 413 | the validator error |
+| Known path, other method | 405 | `method not allowed on this route` |
+| Unknown path | 404 | `no such route` |
+| Body value that breaks a schema rule, such as `pattern`, `minimum`, `enum` or `additionalProperties` | 422 | first line of the validator error |
+| Any other break, such as JSON that does not parse, a missing property, a wrong type or a bad parameter | 400 | first line of the validator error |
+| Validator failure | 500 | none, logged at ERROR |
+
+- It skips the security requirements of the spec. Authentication runs as its own middleware.
+- It never writes schema defaults into the request, so a handler sees the bytes the client sent.
+- It sets `spec.Servers` to nil, so a request to any host matches. It panics when it cannot build a router from the spec.
+- The detail can quote a value the client sent. An API whose request values must stay out of answers needs its own error handler.
 
 ## pglock
 
