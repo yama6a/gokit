@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
+	"github.com/yama6a/gokit/v2/internal/httpbody"
+	"github.com/yama6a/gokit/v2/retryhttp"
 )
 
 var (
@@ -32,16 +35,29 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("anthropic: status %d: %s (type %q, code %q)", e.Status, e.Message, e.Type, e.Code)
 }
 
-// Retryable reports whether the same request may succeed later: true for 429 and 5xx,
-// false for a reached monthly spend cap, which Claude also reports as 429.
-func (e *APIError) Retryable() bool {
-	if e.Code == spendCapCode {
-		return false
-	}
-	return e.Status == http.StatusTooManyRequests || e.Status >= http.StatusInternalServerError
+// QuotaExhausted reports whether the monthly spend cap is reached. Claude reports this as a 429.
+func (e *APIError) QuotaExhausted() bool {
+	return e.Code == spendCapCode
 }
 
-func newAPIError(status int, body []byte) *APIError {
+// Retryable reports whether the same request may succeed later: true for 429 and 5xx,
+// unless the quota is exhausted.
+func (e *APIError) Retryable() bool {
+	return !e.QuotaExhausted() && (e.Status == http.StatusTooManyRequests || e.Status >= http.StatusInternalServerError)
+}
+
+// RetryOn is a retryhttp.Policy RetryOn. It reads at most 64 KiB of a 429 body and puts them back.
+// It returns false when the body reports an exhausted quota, else it returns retryhttp.DefaultRetryOn.
+func RetryOn(resp *http.Response, err error) bool {
+	if err == nil && resp.StatusCode == http.StatusTooManyRequests &&
+		ParseAPIError(resp.StatusCode, httpbody.Peek(resp)).QuotaExhausted() {
+		return false
+	}
+	return retryhttp.DefaultRetryOn(resp, err)
+}
+
+// ParseAPIError reads the body of a non-200 answer. A body that is not the API's JSON error becomes the Message.
+func ParseAPIError(status int, body []byte) *APIError {
 	var e struct {
 		Error struct {
 			Type    string `json:"type"`

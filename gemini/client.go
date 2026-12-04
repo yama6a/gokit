@@ -64,7 +64,7 @@ func (c *Client) postJSON(ctx context.Context, path string, payload, out any) er
 		return fmt.Errorf("gemini %s: read body: %w", path, err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return newAPIError(resp.StatusCode, b)
+		return ParseAPIError(resp.StatusCode, b)
 	}
 	if err := json.Unmarshal(b, out); err != nil {
 		return fmt.Errorf("gemini %s: decode response: %w", path, err)

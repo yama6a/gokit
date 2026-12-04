@@ -21,6 +21,33 @@ go get github.com/yama6a/gokit/v2@latest
 - No package holds global state. Every constructor takes its dependencies, including the logger.
 - `openai`, `gemini` and `anthropic` do not retry. Give them an `*http.Client` whose transport is `retryhttp`.
 
+## LLM clients
+
+`openai`, `gemini` and `anthropic` share one shape. Each provider package has its own `RetryOn`. Put it in the retry policy of every call to that provider:
+
+```go
+hc := &http.Client{Transport: retryhttp.New(nil)}
+c := openai.NewClient(openai.DefaultBaseURL, apiKey, hc, prices, logger)
+
+ctx = retryhttp.WithPolicy(ctx, retryhttp.Policy{
+	Attempts: 3, Base: time.Second, Max: 30 * time.Second,
+	RetryOn: openai.RetryOn,
+})
+resp, err := c.Respond(ctx, openai.Request{Model: "gpt-5-mini", Input: "Hello"})
+```
+
+- **Quota rule.** An exhausted quota fails the same way until the provider resets it or someone pays. `APIError.QuotaExhausted` reports it, `Retryable` is false for it, and `RetryOn` does not retry it. `retryhttp.DefaultRetryOn` sees only the status and retries every 429.
+
+  | Package | Exhausted quota |
+  |---|---|
+  | `openai` | 429 with code or type `insufficient_quota` |
+  | `gemini` | 429 with code `quota_exceeded`, or 402 for a used-up Prepay credit balance |
+  | `anthropic` | 429 with `error.details.error_code` `enforced_spend_limit_reached` |
+
+- **`ParseAPIError`** turns the status and body of a non-200 answer into an `*APIError`, for callers that send their own requests to the same API.
+- **`ErrIncomplete`** comes with the result, so the caller can record usage and cost. In `openai` and `anthropic`, `Response.Text` holds the partial answer.
+- **`openai.StrictObject`** builds a strict JSON schema object: every property required, no other property allowed.
+
 ## Releases
 
 Every merge to `main` tags a release. A `release:major` or `release:minor` label on the PR picks the bump, patch otherwise.

@@ -69,7 +69,7 @@ func (c *Client) post(ctx context.Context, path, contentType string, body []byte
 		return fmt.Errorf("openai %s: read body: %w", path, err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return newAPIError(resp.StatusCode, b)
+		return ParseAPIError(resp.StatusCode, b)
 	}
 	if err := json.Unmarshal(b, out); err != nil {
 		return fmt.Errorf("openai %s: decode response: %w", path, err)
