@@ -15,7 +15,7 @@ go get github.com/yama6a/gokit/v2@latest
 | `pgretry` | `*sql.DB` on the pgx driver that retries a failed dial for up to 15 s, for example while a CloudNativePG switchover has no primary. Never retries once a statement may have reached the server. |
 | `pglock` | Postgres session advisory lock. `Acquire` and `Release` for one-off work such as migrations. `Run` keeps a function running while this process holds the lock, so one replica at a time runs a worker loop. |
 | `zapx` | zap logger with JSON on stdout. Cores that redact secret fields, and `WithSink` to add a store such as a database table to an existing logger. |
-| `httpserver` | Root mux with `/healthz`, `/readyz` and `/metrics`, request middleware with panic recovery, bearer auth, CORS, RFC 9457 problems with an optional code, JSON answers, server timeouts with defaults, graceful shutdown. |
+| `httpserver` | Root mux with `/healthz`, `/readyz` and `/metrics`, request middleware with panic recovery, bearer auth, CORS, RFC 9457 problems with an optional code, JSON answers, a strict JSON body decoder, server timeouts with defaults, graceful shutdown. |
 | `fault` | Error classes such as `ErrNotFound` and `ErrInvalid`, the HTTP status of each, and a client-safe detail text. |
 | `httpclient` | `Send` runs a request and returns the body of a 2xx answer. An answer over the limit returns `ErrTooLarge`. Another status returns a `*StatusError` with status, headers and body. |
 | `turnstile` | Verifies a Cloudflare Turnstile token. Checks the host and the allowed actions when set, bounds the answer, and tells a rejected token (`ErrFailed`) from an unreachable Cloudflare (`ErrUnavailable`). |
@@ -104,6 +104,7 @@ err := srv.Run(ctx)
 | `WriteJSON` | Encodes the whole value before it writes. An encode failure answers a 500 problem, never a cut-off 200. |
 | `BearerAuth`, `BearerToken` | Bearer token check, and the token of an `Authorization: Bearer` header. |
 | `ClientIP` | `Cf-Connecting-Ip`, else the peer address. Use it only behind Cloudflare, because any client can set that header. |
+| `DecodeJSON` | Decodes a body of one JSON value and rejects unknown fields. Every error wraps `fault.ErrMalformed`. |
 
 ## fault
 
