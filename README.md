@@ -16,6 +16,7 @@ go get github.com/yama6a/gokit/v2@latest
 | `pglock` | Postgres session advisory lock. `Acquire` and `Release` for one-off work such as migrations. `Run` keeps a function running while this process holds the lock, so one replica at a time runs a worker loop. |
 | `zapx` | zap logger with JSON on stdout. Cores that redact secret fields, and `WithSink` to add a store such as a database table to an existing logger. |
 | `httpserver` | Root mux with `/healthz`, `/readyz` and `/metrics`, request middleware with panic recovery, bearer auth, CORS, RFC 9457 problems with an optional code, JSON answers, server timeouts with defaults, graceful shutdown. |
+| `fault` | Error classes such as `ErrNotFound` and `ErrInvalid`, the HTTP status of each, and a client-safe detail text. |
 | `httpclient` | `Send` runs a request and returns the body of a 2xx answer. An answer over the limit returns `ErrTooLarge`. Another status returns a `*StatusError` with status, headers and body. |
 | `turnstile` | Verifies a Cloudflare Turnstile token. Checks the host and the allowed actions when set, bounds the answer, and tells a rejected token (`ErrFailed`) from an unreachable Cloudflare (`ErrUnavailable`). |
 | `fakehttp` | Test-only recording fake HTTP server. See the section below. |
@@ -103,6 +104,40 @@ err := srv.Run(ctx)
 | `WriteJSON` | Encodes the whole value before it writes. An encode failure answers a 500 problem, never a cut-off 200. |
 | `BearerAuth`, `BearerToken` | Bearer token check, and the token of an `Authorization: Bearer` header. |
 | `ClientIP` | `Cf-Connecting-Ip`, else the peer address. Use it only behind Cloudflare, because any client can set that header. |
+
+## fault
+
+A package names its own errors on top of the shared classes. The handler picks the status from the class and shows the client only the detail text.
+
+```go
+var ErrNameTaken = fault.New(fault.ErrConflict, "brand", "name taken")
+
+func (h *Handlers) writeError(w http.ResponseWriter, r *http.Request, err error) {
+	status := fault.Status(err) // ErrNameTaken: 409
+	if status == http.StatusInternalServerError {
+		h.logger.Error("request failed", zap.Error(err)) // logs "brand: name taken"
+		httpserver.WriteProblem(w, httpserver.Problem{Status: status, Instance: r.URL.Path})
+		return
+	}
+	httpserver.WriteProblem(w, httpserver.Problem{Status: status, Detail: fault.Detail(err), Instance: r.URL.Path}) // "name taken"
+}
+```
+
+| Class | Status |
+|---|---|
+| `ErrMalformed` | 400 |
+| `ErrUnauthenticated` | 401 |
+| `ErrForbidden` | 403 |
+| `ErrNotFound` | 404 |
+| `ErrConflict` | 409 |
+| `ErrTooLarge`, or a `*http.MaxBytesError` anywhere in the chain | 413 |
+| `ErrInvalid` | 422 |
+| `ErrRateLimited` | 429 |
+| `ErrUnavailable` | 503 |
+| no class | 500 |
+
+- `New` accepts any error as the class. An app keeps a class that has no status, such as a job error that no retry can fix, in its own code.
+- `Detail` returns `""` when no error in the chain came from `New` or `Newf`.
 
 ## pglock
 
