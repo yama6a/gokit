@@ -64,6 +64,20 @@ func TestParse_EnvThenFlags(t *testing.T) {
 	require.Contains(t, fs.Lookup("database-url").Usage, "(env DATABASE_URL)")
 }
 
+func TestName(t *testing.T) {
+	t.Parallel()
+
+	e := flagenv.Env{Prefix: "APP_", Rename: map[string]string{"database-url": "DATABASE_URL"}}
+	tests := []struct{ flag, want string }{
+		{"listen", "APP_LISTEN"},
+		{"claim-lease", "APP_CLAIM_LEASE"},
+		{"database-url", "DATABASE_URL"},
+	}
+	for _, tt := range tests {
+		require.Equal(t, tt.want, e.Name(tt.flag))
+	}
+}
+
 func TestParse_Defaults(t *testing.T) {
 	t.Parallel()
 

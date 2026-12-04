@@ -70,6 +70,7 @@ func TestServerRecords(t *testing.T) {
 	require.Len(t, got, 2)
 	require.Equal(t, "POST", got[0].Method)
 	require.Equal(t, "/x", got[0].Path)
+	require.Equal(t, "/x", got[0].RawPath)
 	require.Equal(t, "q=1", got[0].RawQuery)
 	require.Equal(t, "1", got[0].Header.Get("X-Test"))
 	require.Equal(t, "hello", string(got[0].Body))
@@ -79,6 +80,18 @@ func TestServerRecords(t *testing.T) {
 
 	got[0].Header.Set("X-Test", "changed")
 	require.Equal(t, "1", s.Requests()[0].Header.Get("X-Test"))
+}
+
+func TestServerRecordsRawPath(t *testing.T) {
+	t.Parallel()
+	s := New(t, http.NotFoundHandler())
+
+	do(t, s, "GET", "/a%2Fb")
+
+	got := s.Requests()
+	require.Len(t, got, 1)
+	require.Equal(t, "/a/b", got[0].Path)
+	require.Equal(t, "/a%2Fb", got[0].RawPath)
 }
 
 func TestServerFailNext(t *testing.T) {
