@@ -17,6 +17,7 @@ go get github.com/yama6a/gokit/v2@latest
 | `httpserver` | Root mux with `/healthz`, `/readyz` and `/metrics`, request middleware, bearer auth, RFC 9457 problems with an optional code, server timeouts with defaults, graceful shutdown. |
 | `httpclient` | `Send` runs a request and returns the body of a 2xx answer. An answer over the limit returns `ErrTooLarge`. Another status returns a `*StatusError` with status, headers and body. |
 | `turnstile` | Verifies a Cloudflare Turnstile token. Checks the host and the allowed actions when set, bounds the answer, and tells a rejected token (`ErrFailed`) from an unreachable Cloudflare (`ErrUnavailable`). |
+| `fakehttp` | Test-only recording fake HTTP server. See the section below. |
 | `secretbox` | AES-256-GCM seal and open with a base64 32-byte key. |
 | `googleid` | Verifies a Google ID token: signature, issuer, audience, expiry and a verified email. |
 
@@ -29,6 +30,24 @@ b, err := httpclient.Send(hc, req, 1<<20) // ErrTooLarge over 1 MiB, *StatusErro
 v := turnstile.New(hc, turnstile.VerifyURL, secret, "www.example.com", "contact", "signup")
 err = v.Verify(ctx, token, remoteIP) // errors.Is ErrFailed: reject, ErrUnavailable: try later
 ```
+
+## fakehttp
+
+`fakehttp` is for tests only. Production code must not import it.
+
+It starts an `httptest` server that records every request, with method, host, path, query, headers and body. `Server.Client` returns a client with its own transport, so parallel tests do not share the connection pool of `http.DefaultTransport`.
+
+```go
+routes := &fakehttp.Routes{}
+routes.On("POST", "/v1/responses", fakehttp.Reply{Status: 429}, fakehttp.Reply{Body: `{"id":"r1"}`})
+srv := fakehttp.New(t, routes)
+
+c := openai.NewClient(srv.URL+"/v1/", "sk-test", srv.Client(), prices, logger)
+// ... call c ...
+got := srv.Find("POST", "/v1/responses")
+```
+
+`Routes.On` answers each call with the next reply and repeats the last one. A route without replies answers 404. `Server.FailNext` makes the next request for one method and path fail with a given reply, whatever the handler is.
 
 ## Releases
 
