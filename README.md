@@ -8,19 +8,28 @@ go get github.com/yama6a/gokit/v2@latest
 
 | Package | What it does |
 |---|---|
-| `retryhttp` | `http.RoundTripper` that retries by a policy the caller puts on the request context. Jittered backoff or fixed delays. Honors `Retry-After`. |
+| `retryhttp` | `http.RoundTripper` that retries by a policy the caller puts on the request context. Jittered backoff or fixed delays. Honors `Retry-After`. `WithDefaultPolicy` sets a policy for requests that carry none. `ParseRetryAfter` reads the header. |
 | `openai` | OpenAI client on `net/http`: Responses API for text, image input and strict JSON schema output, Images API for generate and edit, usage and cost per call. |
 | `gemini` | Gemini client on `net/http`: Interactions API for images with inline references, `store` off, usage and cost per call. |
 | `anthropic` | Claude client on `net/http`: Messages API for text with JSON schema output and inline image input, usage and cost per call. |
 | `pgretry` | `*sql.DB` on the pgx driver that retries a failed dial for up to 15 s, for example while a CloudNativePG switchover has no primary. Never retries once a statement may have reached the server. |
 | `zapx` | zap logger with JSON on stdout. Cores that redact secret fields, and `WithSink` to add a store such as a database table to an existing logger. |
 | `httpserver` | Root mux with `/healthz`, `/readyz` and `/metrics`, request middleware, bearer auth, RFC 9457 problems with an optional code, server timeouts with defaults, graceful shutdown. |
+| `httpclient` | `Send` runs a request and returns the body of a 2xx answer. An answer over the limit returns `ErrTooLarge`. Another status returns a `*StatusError` with status, headers and body. |
+| `turnstile` | Verifies a Cloudflare Turnstile token. Checks the host and the allowed actions when set, bounds the answer, and tells a rejected token (`ErrFailed`) from an unreachable Cloudflare (`ErrUnavailable`). |
 | `fakehttp` | Test-only recording fake HTTP server. See the section below. |
 | `secretbox` | AES-256-GCM seal and open with a base64 32-byte key. |
 | `googleid` | Verifies a Google ID token: signature, issuer, audience, expiry and a verified email. |
 
 - No package holds global state. Every constructor takes its dependencies, including the logger.
 - `openai`, `gemini` and `anthropic` do not retry. Give them an `*http.Client` whose transport is `retryhttp`.
+
+```go
+b, err := httpclient.Send(hc, req, 1<<20) // ErrTooLarge over 1 MiB, *StatusError outside 2xx
+
+v := turnstile.New(hc, turnstile.VerifyURL, secret, "www.example.com", "contact", "signup")
+err = v.Verify(ctx, token, remoteIP) // errors.Is ErrFailed: reject, ErrUnavailable: try later
+```
 
 ## fakehttp
 

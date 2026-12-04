@@ -53,8 +53,8 @@ func (r *recorder) serve(t *testing.T, statuses []int, header http.Header) *http
 	return srv
 }
 
-func (r *recorder) transport() *retryhttp.Transport {
-	return retryhttp.New(nil,
+func (r *recorder) transport(srv *httptest.Server) *retryhttp.Transport {
+	return retryhttp.New(srv.Client().Transport,
 		retryhttp.WithSleep(r.sleep),
 		retryhttp.WithJitter(func() float64 { return 0.5 }),
 		retryhttp.WithNow(func() time.Time { return epoch }),
@@ -279,6 +279,15 @@ func TestTransport_Attempts(t *testing.T) {
 			wantWaits: []time.Duration{10 * s},
 		},
 		{
+			name:      "Retry-After with Delays and no Max is capped at the last delay",
+			policy:    &retryhttp.Policy{Delays: []time.Duration{5 * s, 30 * s}},
+			statuses:  []int{503, 200},
+			header:    http.Header{"Retry-After": {"3600"}},
+			wantCalls: 2,
+			wantCode:  200,
+			wantWaits: []time.Duration{30 * s},
+		},
+		{
 			name:      "invalid Retry-After falls back to backoff",
 			policy:    &retryhttp.Policy{Attempts: 2, Base: 100 * ms},
 			statuses:  []int{503, 200},
@@ -299,7 +308,7 @@ func TestTransport_Attempts(t *testing.T) {
 				ctx = retryhttp.WithPolicy(ctx, *tt.policy)
 			}
 
-			resp, err := do(ctx, t, rec.transport(), http.MethodGet, srv.URL, nil)
+			resp, err := do(ctx, t, rec.transport(srv), http.MethodGet, srv.URL, nil)
 			require.NoError(t, err)
 
 			require.Equal(t, tt.wantCode, resp.StatusCode)
@@ -317,7 +326,7 @@ func TestTransport_RewindsBody(t *testing.T) {
 	srv := rec.serve(t, []int{500, 502, 200}, nil)
 	ctx := retryhttp.WithPolicy(context.Background(), retryhttp.Policy{Attempts: 3, Base: time.Millisecond})
 
-	resp, err := do(ctx, t, rec.transport(), http.MethodPost, srv.URL, bytes.NewReader([]byte("payload")))
+	resp, err := do(ctx, t, rec.transport(srv), http.MethodPost, srv.URL, bytes.NewReader([]byte("payload")))
 	require.NoError(t, err)
 
 	require.Equal(t, 200, resp.StatusCode)
@@ -335,7 +344,7 @@ func TestTransport_BodyWithoutGetBodyGetsOneAttempt(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, req.GetBody)
 
-	resp, err := rec.transport().RoundTrip(req)
+	resp, err := rec.transport(srv).RoundTrip(req)
 	require.NoError(t, err)
 
 	require.Equal(t, 500, resp.StatusCode)
@@ -355,7 +364,7 @@ func TestTransport_GetBodyFails(t *testing.T) {
 	errRewind := errors.New("cannot rewind")
 	req.GetBody = func() (io.ReadCloser, error) { return nil, errRewind }
 
-	_, err = rec.transport().RoundTrip(req) //nolint:bodyclose // the response is nil when the rewind fails
+	_, err = rec.transport(srv).RoundTrip(req) //nolint:bodyclose // the response is nil when the rewind fails
 
 	require.ErrorIs(t, err, errRewind)
 	require.Equal(t, 1, rec.calls)
@@ -460,7 +469,7 @@ func TestTransport_ContextEndsDuringWait(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	ctx = retryhttp.WithPolicy(ctx, retryhttp.Policy{Attempts: 3, Base: time.Hour})
-	rt := retryhttp.New(nil,
+	rt := retryhttp.New(srv.Client().Transport,
 		retryhttp.WithSleep(func(ctx context.Context, _ time.Duration) error {
 			cancel()
 			return ctx.Err()
@@ -502,7 +511,7 @@ func TestTransport_Defaults(t *testing.T) {
 	rec := &recorder{}
 	srv := rec.serve(t, []int{503, 503, 200}, nil)
 	ctx := retryhttp.WithPolicy(context.Background(), retryhttp.Policy{Attempts: 3, Base: time.Millisecond, Max: 2 * time.Millisecond})
-	client := &http.Client{Transport: retryhttp.New(nil)}
+	client := &http.Client{Transport: retryhttp.New(srv.Client().Transport)}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
 	require.NoError(t, err)
 
@@ -522,10 +531,73 @@ func TestTransport_DefaultClockForRetryAfterDate(t *testing.T) {
 	srv := rec.serve(t, []int{503, 200}, http.Header{"Retry-After": {past}})
 	ctx := retryhttp.WithPolicy(context.Background(), retryhttp.Policy{Attempts: 2, Base: time.Hour})
 
-	resp, err := do(ctx, t, retryhttp.New(nil), http.MethodGet, srv.URL, nil)
+	resp, err := do(ctx, t, retryhttp.New(srv.Client().Transport), http.MethodGet, srv.URL, nil)
 	require.NoError(t, err)
 
 	require.Equal(t, 200, resp.StatusCode)
 	require.Equal(t, 2, rec.calls)
 	require.NoError(t, resp.Body.Close())
+}
+
+func TestTransport_DefaultPolicy(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		ctx       context.Context //nolint:containedctx // table input
+		wantCalls int
+	}{
+		{name: "applies without a context policy", ctx: context.Background(), wantCalls: 3},
+		{
+			name:      "context policy wins",
+			ctx:       retryhttp.WithPolicy(context.Background(), retryhttp.Policy{Attempts: 2, Base: time.Millisecond}),
+			wantCalls: 2,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rec := &recorder{}
+			srv := rec.serve(t, []int{503}, nil)
+			rt := retryhttp.New(srv.Client().Transport,
+				retryhttp.WithSleep(rec.sleep),
+				retryhttp.WithDefaultPolicy(retryhttp.Policy{Attempts: 3, Base: time.Millisecond}),
+			)
+
+			resp, err := do(tt.ctx, t, rt, http.MethodGet, srv.URL, nil)
+			require.NoError(t, err)
+
+			require.Equal(t, tt.wantCalls, rec.calls)
+			require.NoError(t, resp.Body.Close())
+		})
+	}
+}
+
+func TestParseRetryAfter(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		in     string
+		want   time.Duration
+		wantOK bool
+	}{
+		{name: "seconds", in: "7", want: 7 * time.Second, wantOK: true},
+		{name: "date", in: epoch.Add(time.Minute).Format(http.TimeFormat), want: time.Minute, wantOK: true},
+		{name: "past date", in: epoch.Add(-time.Hour).Format(http.TimeFormat), want: 0, wantOK: true},
+		{name: "empty", in: ""},
+		{name: "garbage", in: "soon"},
+		{name: "negative", in: "-1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, ok := retryhttp.ParseRetryAfter(tt.in, epoch)
+
+			require.Equal(t, tt.wantOK, ok)
+			require.Equal(t, tt.want, got)
+		})
+	}
 }
