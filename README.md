@@ -83,6 +83,20 @@ poll.Observe(start, err)
 
 The `jobmetrics` label is `task`. Prometheus renames an app label `job` to `exported_job`.
 
+## zapx
+
+```go
+logger := zapx.New(zapx.Options{Level: c.LogLevel})
+logger = zapx.WithSink(logger, logStore, zapcore.WarnLevel)
+```
+
+- `New` writes JSON to stdout, adds the caller, adds a stack trace from ERROR up, and redacts the fields that `DefaultRedactKeys` names.
+- Redaction matches field keys only, without case, also inside objects, arrays and maps. A token inside a message, an error text or a URL stays visible.
+- `WithSink` calls `Sink.Write` on the goroutine that logs, with a timeout of 5 s per entry. A slow sink slows every log call at or above `minLevel`.
+- `WithSink` drops the errors of `Sink.Write`. For another timeout or an error callback, wrap `SinkCore` with `WithTimeout` and `OnError` in `Redacting` and tee it into the logger.
+- The `keys` of `WithSink` replace `DefaultRedactKeys` for the sink. Name the default keys too when you add one.
+- Fields that the logger got from `With` before `WithSink` do not reach the sink. Call `WithSink` first.
+
 ## httpserver
 
 ```go
@@ -261,8 +275,25 @@ resp, err := c.Respond(ctx, openai.Request{Model: "gpt-5-mini", Input: "Hello"})
 
 ## Releases
 
-Every merge to `main` that carries a release label tags a release. The label on the PR picks the bump: `major`, `minor` or `patch`. The label `skip-release` releases nothing. The `release label` check fails a PR without exactly one of the four.
+Every PR carries exactly one of the labels `major`, `minor`, `patch` and `skip-release`. The `release label` check fails a PR without one. On each merge to `main`, the release workflow tags the next version. The strongest label of all PRs merged since the last tag picks the bump. When they all carry `skip-release`, it tags nothing.
+
+| Change | Label |
+|---|---|
+| Removed or changed exported API, or a behaviour change a consumer sees only at run time, such as a new default | `major` |
+| New package, function, option or field | `minor` |
+| Fix that keeps the API and the documented behaviour | `patch` |
+| Docs, tests or CI only | `skip-release` |
+
+Renovate merges minor and patch bumps of gokit in every consumer once CI passes, without review. That is why a change that only shows at run time is a major.
+
+A breaking change ships like this:
 
 - One major release holds a whole batch of breaking changes, so each consumer changes its imports once per batch.
-- Prepare the consumer PRs before the major merges. Each consumer then moves as soon as the tag exists.
 - A major bump also changes the module path. `v3` needs `module github.com/yama6a/gokit/v3` in `go.mod` and new import paths, or `go get` rejects the tag.
+- Prepare one PR per consumer before the major merges. Each consumer then moves as soon as the tag exists. This search lists the consumers:
+
+  ```bash
+  gh search code --owner yama6a 'github.com/yama6a/gokit/v2' --filename go.mod
+  ```
+
+- Turn off Renovate auto-merge for that bump. The gha Renovate workflow merges a major PR when its Copilot check answers SAFE. Close any gokit major PR that Renovate opens in a consumer, and merge the prepared PR instead.
