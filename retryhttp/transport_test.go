@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -43,9 +44,7 @@ func (r *recorder) serve(t *testing.T, statuses []int, header http.Header) *http
 		r.calls++
 		r.bodies = append(r.bodies, string(body))
 		r.mu.Unlock()
-		for k, v := range header {
-			w.Header()[k] = v
-		}
+		maps.Copy(w.Header(), header)
 		w.WriteHeader(statuses[i])
 		_, _ = w.Write([]byte("status " + strconv.Itoa(statuses[i])))
 	}))
