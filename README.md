@@ -43,7 +43,7 @@ err = v.Verify(ctx, token, remoteIP) // errors.Is ErrFailed: reject, ErrUnavaila
 
 `fakehttp` is for tests only. Production code must not import it.
 
-It starts an `httptest` server that records every request, with method, host, path, query, headers and body. `Server.Client` returns a client with its own transport, so parallel tests do not share the connection pool of `http.DefaultTransport`.
+It starts an `httptest` server that records every request, with method, host, path, raw path, query, headers and body. `Path` is decoded. `RawPath` is the escaped path as the client sent it, so a request for `/a%2Fb` has `Path` `/a/b` and `RawPath` `/a%2Fb`. `Server.Client` returns a client with its own transport, so parallel tests do not share the connection pool of `http.DefaultTransport`.
 
 ```go
 routes := &fakehttp.Routes{}
@@ -80,6 +80,8 @@ start := time.Now()
 err := pollOnce(ctx)
 poll.Observe(start, err)
 ```
+
+`env.Name("log-level")` returns the variable name of a flag, here `ALERTS_LOG_LEVEL`. `Parse` uses it too. Use it to log or document the names.
 
 The `jobmetrics` label is `task`. Prometheus renames an app label `job` to `exported_job`.
 

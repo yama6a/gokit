@@ -15,7 +15,8 @@ import (
 type Request struct {
 	Method   string
 	Host     string
-	Path     string
+	Path     string // decoded, so /a%2Fb is /a/b
+	RawPath  string // escaped as the client sent it, so /a%2Fb stays /a%2Fb
 	RawQuery string
 	Header   http.Header
 	Body     []byte
@@ -63,7 +64,7 @@ func New(tb testing.TB, h http.Handler) *Server {
 		body, _ := io.ReadAll(r.Body)
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		s.mu.Lock()
-		s.requests = append(s.requests, Request{r.Method, r.Host, r.URL.Path, r.URL.RawQuery, r.Header.Clone(), body})
+		s.requests = append(s.requests, Request{r.Method, r.Host, r.URL.Path, r.URL.EscapedPath(), r.URL.RawQuery, r.Header.Clone(), body})
 		key := r.Method + " " + r.URL.Path
 		var fail *Reply
 		if q := s.failures[key]; len(q) > 0 {

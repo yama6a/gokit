@@ -23,7 +23,7 @@ type Env struct {
 func (e Env) Parse(fs *flag.FlagSet, args []string) error {
 	var envErr error
 	fs.VisitAll(func(f *flag.Flag) {
-		name := e.name(f.Name)
+		name := e.Name(f.Name)
 		f.Usage += " (env " + name + ")"
 		if v, ok := e.Lookup(name); ok {
 			if err := f.Value.Set(v); err != nil {
@@ -40,7 +40,8 @@ func (e Env) Parse(fs *flag.FlagSet, args []string) error {
 	return nil
 }
 
-func (e Env) name(flagName string) string {
+// Name returns the variable name of flag. Rename wins over Prefix.
+func (e Env) Name(flagName string) string {
 	if n, ok := e.Rename[flagName]; ok {
 		return n
 	}
