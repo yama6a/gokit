@@ -21,6 +21,7 @@ type Transport struct {
 	now    func() time.Time
 	sleep  func(context.Context, time.Duration) error
 	jitter func() float64
+	policy *Policy
 }
 
 var _ http.RoundTripper = (*Transport)(nil)
@@ -43,6 +44,11 @@ func WithJitter(jitter func() float64) Option {
 	return func(t *Transport) { t.jitter = jitter }
 }
 
+// WithDefaultPolicy applies p to requests whose context carries no policy.
+func WithDefaultPolicy(p Policy) Option {
+	return func(t *Transport) { t.policy = &p }
+}
+
 // New wraps base, or http.DefaultTransport when base is nil.
 func New(base http.RoundTripper, opts ...Option) *Transport {
 	if base == nil {
@@ -57,7 +63,7 @@ func New(base http.RoundTripper, opts ...Option) *Transport {
 
 // RoundTrip implements http.RoundTripper.
 func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
-	p, ok := policyFor(req)
+	p, ok := t.policyFor(req)
 	if !ok {
 		return t.base.RoundTrip(req) //nolint:wrapcheck // a RoundTripper passes transport errors through unchanged
 	}
@@ -87,8 +93,11 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // policyFor reports whether req may be tried more than once. A body that cannot be replayed allows one attempt.
-func policyFor(req *http.Request) (Policy, bool) {
+func (t *Transport) policyFor(req *http.Request) (Policy, bool) {
 	p, ok := PolicyFrom(req.Context())
+	if !ok && t.policy != nil {
+		p, ok = *t.policy, true
+	}
 	if !ok || p.attempts() <= 1 {
 		return Policy{}, false
 	}
@@ -113,9 +122,11 @@ func rewind(req *http.Request) (*http.Request, error) {
 
 func (t *Transport) backoff(p Policy, attempt int, resp *http.Response) time.Duration {
 	if resp != nil {
-		if d, ok := t.retryAfter(resp.Header.Get("Retry-After")); ok {
+		if d, ok := ParseRetryAfter(resp.Header.Get("Retry-After"), t.now()); ok {
 			if p.Max > 0 {
 				d = min(d, p.Max)
+			} else if len(p.Delays) > 0 {
+				d = min(d, p.Delays[len(p.Delays)-1])
 			}
 			return d
 		}
@@ -126,12 +137,14 @@ func (t *Transport) backoff(p Policy, attempt int, resp *http.Response) time.Dur
 	return time.Duration(t.jitter() * float64(backoff.Ceiling(p.Base, p.Max, attempt)))
 }
 
-func (t *Transport) retryAfter(v string) (time.Duration, bool) {
+// ParseRetryAfter reads a Retry-After header value, either whole seconds or an HTTP date.
+// A date in the past gives zero. It reports false when v is neither.
+func ParseRetryAfter(v string, now time.Time) (time.Duration, bool) {
 	if secs, err := strconv.ParseUint(v, 10, 32); err == nil {
 		return time.Duration(secs) * time.Second, true
 	}
 	if at, err := http.ParseTime(v); err == nil {
-		return max(0, at.Sub(t.now())), true
+		return max(0, at.Sub(now)), true
 	}
 	return 0, false
 }
