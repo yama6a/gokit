@@ -37,7 +37,7 @@ func imageReviewRequest() Request {
 				Text("IMAGE TO REVIEW"),
 				Image([]byte("\x89PNG"), "image/png", "low"),
 				Text("REFERENCE"),
-				ImageURL("https://example.com/seb-logo.png", ""),
+				{Type: "input_image", ImageURL: "https://example.com/seb-logo.png"},
 			}},
 		},
 		Schema: imageReviewSchema(),
@@ -59,7 +59,6 @@ func TestClient_RespondJSON(t *testing.T) {
 		Usage:           Usage{InputTokens: 2400, OutputTokens: 900},
 		ReasoningTokens: 860,
 		CostUSD:         0.0024,
-		Priced:          true,
 	}, resp)
 
 	r := <-reqs
@@ -82,7 +81,6 @@ func TestClient_RespondJSONErrors(t *testing.T) {
 			Model:   "gpt-5-mini-2025-08-07",
 			Usage:   Usage{InputTokens: 120, OutputTokens: 12},
 			CostUSD: 0.000054,
-			Priced:  true,
 		}, resp)
 		require.Equal(t, imageReview{}, out)
 	})
@@ -96,7 +94,7 @@ func TestClient_RespondJSONErrors(t *testing.T) {
 		_, isSyntaxErr := errors.AsType[*json.SyntaxError](err)
 		require.True(t, isSyntaxErr)
 		require.Equal(t, "Autumn light on the fjord. Coffee first, then the hike.", resp.Text)
-		require.True(t, resp.Priced)
+		require.NotZero(t, resp.CostUSD)
 	})
 }
 
@@ -158,11 +156,9 @@ func TestParts(t *testing.T) {
 	require.Equal(t, []Part{
 		{Type: "input_text", Text: "Hi"},
 		{Type: "input_image", ImageURL: "data:image/jpeg;base64,AQID", Detail: "high"},
-		{Type: "input_image", ImageURL: "https://example.com/a.png", Detail: "auto"},
 	}, []Part{
 		Text("Hi"),
 		Image([]byte{1, 2, 3}, "image/jpeg", "high"),
-		ImageURL("https://example.com/a.png", "auto"),
 	})
 }
 

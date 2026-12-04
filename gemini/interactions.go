@@ -10,17 +10,6 @@ import (
 // imageMimeType is the one image output type the Interactions API offers.
 const imageMimeType = "image/jpeg"
 
-// TextRequest is one text interaction.
-type TextRequest struct {
-	Model             string
-	SystemInstruction string
-	Input             string
-	// Images are sent inline after Input.
-	Images []InlineImage
-	// Schema, when set, makes the model answer with JSON that matches it.
-	Schema any
-}
-
 // ImageRequest is one image interaction, which returns one JPEG.
 type ImageRequest struct {
 	Model  string
@@ -53,18 +42,6 @@ type Usage struct {
 	ThoughtTokens     int
 }
 
-// Response is the answer to a TextRequest.
-type Response struct {
-	ID    string
-	Model string
-	// Text joins every text part of the model_output steps.
-	Text    string
-	Usage   Usage
-	CostUSD float64
-	// Priced is false when the price table does not hold the model. CostUSD is then 0.
-	Priced bool
-}
-
 // ImageResult is the answer to an ImageRequest.
 type ImageResult struct {
 	ID       string
@@ -72,9 +49,8 @@ type ImageResult struct {
 	Image    []byte
 	MimeType string
 	Usage    Usage
-	CostUSD  float64
-	// Priced is false when the price table does not hold the model. CostUSD is then 0.
-	Priced bool
+	// CostUSD is 0 when the price table does not hold the model.
+	CostUSD float64
 }
 
 type content struct {
@@ -91,7 +67,6 @@ func imageContent(img InlineImage) content {
 type responseFormat struct {
 	Type        string `json:"type"`
 	MimeType    string `json:"mime_type,omitempty"`
-	Schema      any    `json:"schema,omitempty"`
 	AspectRatio string `json:"aspect_ratio,omitempty"`
 	ImageSize   string `json:"image_size,omitempty"`
 }
@@ -101,12 +76,11 @@ type generationConfig struct {
 }
 
 type interactionRequest struct {
-	Model             string           `json:"model"`
-	Input             any              `json:"input"`
-	SystemInstruction string           `json:"system_instruction,omitempty"`
-	ResponseFormat    *responseFormat  `json:"response_format,omitempty"`
-	GenerationConfig  generationConfig `json:"generation_config,omitzero"`
-	Store             bool             `json:"store"`
+	Model            string           `json:"model"`
+	Input            []content        `json:"input"`
+	ResponseFormat   responseFormat   `json:"response_format"`
+	GenerationConfig generationConfig `json:"generation_config,omitzero"`
+	Store            bool             `json:"store"`
 }
 
 type modalityTokens struct {
@@ -136,41 +110,6 @@ type interaction struct {
 	} `json:"usage"`
 }
 
-// Respond sends req with store set to false. On ErrIncomplete and ErrFailed it still
-// returns the Response, so the caller can record the usage and cost of the call.
-func (c *Client) Respond(ctx context.Context, req TextRequest) (Response, error) {
-	payload := interactionRequest{Model: req.Model, Input: req.Input, SystemInstruction: req.SystemInstruction}
-	if len(req.Images) > 0 {
-		parts := make([]content, 0, len(req.Images)+1)
-		parts = append(parts, content{Type: "text", Text: req.Input})
-		for _, img := range req.Images {
-			parts = append(parts, imageContent(img))
-		}
-		payload.Input = parts
-	}
-	if req.Schema != nil {
-		payload.ResponseFormat = &responseFormat{Type: "text", MimeType: "application/json", Schema: req.Schema}
-	}
-	var r interaction
-	if err := c.postJSON(ctx, "/interactions", payload, &r); err != nil {
-		return Response{}, err
-	}
-
-	resp := Response{ID: r.ID, Model: r.Model, Usage: r.usage()}
-	if p, ok := c.price(req.Model); ok {
-		resp.CostUSD = resp.Usage.USD(p)
-		resp.Priced = true
-	}
-	var b strings.Builder
-	for _, part := range r.output() {
-		if part.Type == "text" {
-			b.WriteString(part.Text)
-		}
-	}
-	resp.Text = b.String()
-	return resp, r.err()
-}
-
 // GenerateImage sends req with store set to false and returns the last image of the
 // answer. On an error after the call it still returns the ImageResult with its usage and
 // cost.
@@ -183,7 +122,7 @@ func (c *Client) GenerateImage(ctx context.Context, req ImageRequest) (ImageResu
 	payload := interactionRequest{
 		Model: req.Model,
 		Input: input,
-		ResponseFormat: &responseFormat{
+		ResponseFormat: responseFormat{
 			Type:        "image",
 			MimeType:    imageMimeType,
 			AspectRatio: req.AspectRatio,
@@ -197,10 +136,7 @@ func (c *Client) GenerateImage(ctx context.Context, req ImageRequest) (ImageResu
 	}
 
 	res := ImageResult{ID: r.ID, Model: r.Model, Usage: r.usage()}
-	if p, ok := c.price(req.Model); ok {
-		res.CostUSD = res.Usage.USD(p)
-		res.Priced = true
-	}
+	res.CostUSD = res.Usage.USD(c.price(req.Model))
 	if err := r.err(); err != nil {
 		return res, err
 	}

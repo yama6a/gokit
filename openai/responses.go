@@ -30,7 +30,7 @@ type Message struct {
 	Content []Part `json:"content"`
 }
 
-// Part is a text or an image of a message. Build it with Text, Image or ImageURL.
+// Part is a text or an image of a message. Build it with Text or Image.
 type Part struct {
 	Type     string `json:"type"`
 	Text     string `json:"text,omitempty"`
@@ -46,11 +46,7 @@ func Text(s string) Part {
 // Image returns an image part that holds data inline as a data URL. detail is "low",
 // "high", "auto" or empty for the API default.
 func Image(data []byte, mimeType, detail string) Part {
-	return ImageURL("data:"+mimeType+";base64,"+base64.StdEncoding.EncodeToString(data), detail)
-}
-
-// ImageURL returns an image part that the API fetches from url.
-func ImageURL(url, detail string) Part {
+	url := "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(data)
 	return Part{Type: "input_image", ImageURL: url, Detail: detail}
 }
 
@@ -71,10 +67,8 @@ type Response struct {
 	// ReasoningTokens is the part of Usage.OutputTokens spent on reasoning. It is not in
 	// Usage because callers convert Usage to their own struct types.
 	ReasoningTokens int
-	CostUSD         float64
-	// Priced is false when the price table holds neither the requested nor the returned
-	// model. CostUSD is then 0.
-	Priced bool
+	// CostUSD is 0 when the price table holds neither the requested nor the returned model.
+	CostUSD float64
 }
 
 // Usage counts the tokens of one Responses call. InputTokens includes CachedTokens, and
@@ -165,10 +159,7 @@ func (c *Client) Respond(ctx context.Context, req Request) (Response, error) {
 		},
 		ReasoningTokens: r.Usage.OutputTokensDetails.ReasoningTokens,
 	}
-	if p, ok := c.price(req.Model, r.Model); ok {
-		resp.CostUSD = resp.Usage.USD(p)
-		resp.Priced = true
-	}
+	resp.CostUSD = resp.Usage.USD(c.price(req.Model, r.Model))
 	resp.Text, err = r.text()
 	return resp, err
 }

@@ -87,7 +87,6 @@ func TestClient_Respond(t *testing.T) {
 				Usage:           Usage{InputTokens: 1800, CachedTokens: 1024, OutputTokens: 420},
 				ReasoningTokens: 384,
 				CostUSD:         0.001162,
-				Priced:          true,
 			},
 		},
 		{
@@ -101,7 +100,6 @@ func TestClient_Respond(t *testing.T) {
 				Usage:           Usage{InputTokens: 1800, CachedTokens: 1024, OutputTokens: 420},
 				ReasoningTokens: 384,
 				CostUSD:         0.001162,
-				Priced:          true,
 			},
 		},
 		{
@@ -156,7 +154,6 @@ func TestClient_RespondStatus(t *testing.T) {
 				Usage:           Usage{InputTokens: 900, OutputTokens: 64},
 				ReasoningTokens: 60,
 				CostUSD:         0.000353,
-				Priced:          true,
 			},
 		},
 		{
@@ -168,7 +165,6 @@ func TestClient_RespondStatus(t *testing.T) {
 				Model:   "gpt-5-mini-2025-08-07",
 				Usage:   Usage{InputTokens: 120, OutputTokens: 12},
 				CostUSD: 0.000054,
-				Priced:  true,
 			},
 		},
 		{
@@ -180,7 +176,6 @@ func TestClient_RespondStatus(t *testing.T) {
 				Model:   "gpt-5-mini-2025-08-07",
 				Usage:   Usage{InputTokens: 120},
 				CostUSD: 0.00003,
-				Priced:  true,
 			},
 		},
 		{
@@ -188,9 +183,8 @@ func TestClient_RespondStatus(t *testing.T) {
 			fixture: "responses_cancelled.json",
 			wantErr: ErrFailed,
 			want: Response{
-				ID:     "resp_68f7a4000c4e8190d8f3e5c6f708192a0aa1b2c3d4e5f6a7",
-				Model:  "gpt-5-mini-2025-08-07",
-				Priced: true,
+				ID:    "resp_68f7a4000c4e8190d8f3e5c6f708192a0aa1b2c3d4e5f6a7",
+				Model: "gpt-5-mini-2025-08-07",
 			},
 		},
 	}
@@ -378,7 +372,6 @@ func TestClient_GenerateImages(t *testing.T) {
 			OutputImageTokens: 2496,
 		},
 		CostUSD: 0.10009,
-		Priced:  true,
 	}, got)
 
 	r := <-reqs
@@ -469,7 +462,6 @@ func TestClient_EditImages(t *testing.T) {
 			OutputImageTokens: 4160,
 		},
 		CostUSD: 0.177985,
-		Priced:  true,
 	}, got)
 
 	r := <-reqs
@@ -535,7 +527,6 @@ func TestClient_ImageErrors(t *testing.T) {
 				MimeType: "image/png",
 				Usage:    generateUsage,
 				CostUSD:  0.10009,
-				Priced:   true,
 			},
 		},
 		{
@@ -599,6 +590,5 @@ func TestClient_ImageBadBase64(t *testing.T) {
 		MimeType: "image/png",
 		Usage:    ImageUsage{InputTokens: 50, InputTextTokens: 50, OutputTokens: 1056, OutputImageTokens: 1056},
 		CostUSD:  0.04249,
-		Priced:   true,
 	}, got)
 }

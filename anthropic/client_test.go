@@ -137,7 +137,6 @@ func TestClient_Respond(t *testing.T) {
 				Text:    `{"text":"Riksbanken sänker räntan"}`,
 				Usage:   Usage{InputTokens: 1500, OutputTokens: 200},
 				CostUSD: 0.005,
-				Priced:  true,
 			}, got)
 		})
 	}
@@ -184,7 +183,6 @@ func TestClient_Respond_StopReasons(t *testing.T) {
 			require.Empty(t, got.Text)
 			require.Equal(t, Usage{InputTokens: 100, OutputTokens: 50}, got.Usage)
 			require.InDelta(t, (100*2+50*10)/1e6, got.CostUSD, 1e-12)
-			require.True(t, got.Priced)
 		})
 	}
 }
@@ -266,7 +264,6 @@ func TestClient_Respond_UnknownModel(t *testing.T) {
 	got, err := c.Respond(context.Background(), Request{Model: "claude-unknown", Prompt: "x", MaxTokens: 100})
 
 	require.NoError(t, err)
-	require.False(t, got.Priced)
 	require.Zero(t, got.CostUSD)
 	require.Equal(t, 1, logs.FilterMessage("anthropic model has no price, cost recorded as 0").Len())
 }
