@@ -6,12 +6,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 
 	"go.uber.org/zap"
+
+	"github.com/yama6a/gokit/v2/httpclient"
 )
 
 // DefaultBaseURL is the public Claude API.
@@ -56,18 +58,12 @@ func (c *Client) postJSON(ctx context.Context, path string, payload, out any) er
 	req.Header.Set("Anthropic-Version", apiVersion)
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := c.http.Do(req)
+	b, err := httpclient.Send(c.http, req, maxResponseBytes)
+	if se, ok := errors.AsType[*httpclient.StatusError](err); ok {
+		return ParseAPIError(se.Status, se.Body)
+	}
 	if err != nil {
 		return fmt.Errorf("anthropic %s: %w", path, err)
-	}
-	defer resp.Body.Close()
-
-	b, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
-	if err != nil {
-		return fmt.Errorf("anthropic %s: read body: %w", path, err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return ParseAPIError(resp.StatusCode, b)
 	}
 	if err := json.Unmarshal(b, out); err != nil {
 		return fmt.Errorf("anthropic %s: decode response: %w", path, err)
