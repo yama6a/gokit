@@ -4,6 +4,7 @@ package googleid
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -27,10 +28,10 @@ type Verifier struct {
 	v *oidc.IDTokenVerifier
 }
 
-// New returns a Verifier for tokens issued to clientID. It fetches keys with the HTTP client of
-// oidc.ClientContext in ctx. ctx must live as long as the Verifier.
-func New(ctx context.Context, clientID string) *Verifier {
-	return newVerifier(oidc.NewRemoteKeySet(ctx, certsURL), clientID)
+// New returns a Verifier for tokens issued to clientID. It fetches Google's signing keys with hc,
+// so hc should have a timeout. ctx must live as long as the Verifier.
+func New(ctx context.Context, clientID string, hc *http.Client) *Verifier {
+	return newVerifier(oidc.NewRemoteKeySet(oidc.ClientContext(ctx, hc), certsURL), clientID)
 }
 
 func newVerifier(keys oidc.KeySet, clientID string) *Verifier {
