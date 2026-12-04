@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/yama6a/gokit/v2/httpclient"
@@ -14,9 +15,6 @@ import (
 
 // VerifyURL is the siteverify endpoint of Cloudflare.
 const VerifyURL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
-
-// ActionContact is the action that the widget of the form must set when the Verifier checks the host.
-const ActionContact = "contact"
 
 const maxAnswer = 64 << 10
 
@@ -33,13 +31,14 @@ type Verifier struct {
 	verifyURL string
 	secret    string
 	hostname  string
+	actions   []string
 }
 
-// New returns a Verifier. A token must come from the host hostname and the action ActionContact.
-// An empty hostname turns off both comparisons, which a local run needs because the test secret key answers
-// the host example.com and no action.
-func New(hc *http.Client, verifyURL, secret, hostname string) *Verifier {
-	return &Verifier{client: hc, verifyURL: verifyURL, secret: secret, hostname: hostname}
+// New returns a Verifier. A non-empty hostname makes the token's host match it. Any actions make the token's
+// action match one of them. An empty hostname and no actions turn off the checks, which a local run needs because
+// the test secret key answers the host example.com and no action.
+func New(hc *http.Client, verifyURL, secret, hostname string, actions ...string) *Verifier {
+	return &Verifier{client: hc, verifyURL: verifyURL, secret: secret, hostname: hostname, actions: actions}
 }
 
 // Verify returns nil when Cloudflare accepts token. remoteIP may be empty. Cloudflare accepts a token once.
@@ -57,8 +56,11 @@ func (v *Verifier) Verify(ctx context.Context, token, remoteIP string) error {
 	if !got.Success {
 		return fmt.Errorf("%w: codes %v", ErrFailed, got.ErrorCodes)
 	}
-	if v.hostname != "" && (got.Hostname != v.hostname || got.Action != ActionContact) {
-		return fmt.Errorf("%w: token for host %q and action %q", ErrFailed, got.Hostname, got.Action)
+	if v.hostname != "" && got.Hostname != v.hostname {
+		return fmt.Errorf("%w: token for host %q", ErrFailed, got.Hostname)
+	}
+	if len(v.actions) > 0 && !slices.Contains(v.actions, got.Action) {
+		return fmt.Errorf("%w: token for action %q", ErrFailed, got.Action)
 	}
 
 	return nil

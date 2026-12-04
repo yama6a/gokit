@@ -66,11 +66,14 @@ func TestVerifier_Fails(t *testing.T) {
 		name     string
 		body     string
 		hostname string
+		actions  []string
 	}{
-		{"rejected", `{"success":false,"error-codes":["invalid-input-response"]}`, ""},
-		{"wrong hostname", `{"success":true,"hostname":"example.com","action":"contact"}`, testHost},
-		{"wrong action", `{"success":true,"hostname":"www.example.test","action":"login"}`, testHost},
-		{"no action", `{"success":true,"hostname":"www.example.test"}`, testHost},
+		{"rejected", `{"success":false,"error-codes":["invalid-input-response"]}`, "", nil},
+		{"wrong hostname", `{"success":true,"hostname":"example.com","action":"contact"}`, testHost, nil},
+		{"wrong action", `{"success":true,"hostname":"www.example.test","action":"login"}`, testHost, []string{"contact"}},
+		{"no action", `{"success":true,"hostname":"www.example.test"}`, testHost, []string{"contact"}},
+		{"action not in the list", `{"success":true,"action":"login"}`, "", []string{"contact", "signup"}},
+		{"action without hostname", `{"success":true,"action":"login"}`, "", []string{"contact"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -78,7 +81,7 @@ func TestVerifier_Fails(t *testing.T) {
 
 			srv := newServer(t, tt.body, nil)
 
-			err := turnstile.New(srv.Client(), srv.URL, "secret", tt.hostname).Verify(t.Context(), "tok", "")
+			err := turnstile.New(srv.Client(), srv.URL, "secret", tt.hostname, tt.actions...).Verify(t.Context(), "tok", "")
 
 			require.ErrorIs(t, err, turnstile.ErrFailed)
 		})
@@ -148,4 +151,29 @@ func TestVerifier_OversizedAnswerIsUnavailable(t *testing.T) {
 
 	require.ErrorIs(t, err, turnstile.ErrUnavailable)
 	require.ErrorIs(t, err, httpclient.ErrTooLarge)
+}
+
+func TestVerifier_ChecksAreIndependent(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		hostname string
+		actions  []string
+	}{
+		{"host only", testHost, nil},
+		{"action only", "", []string{"contact"}},
+		{"one of several actions", testHost, []string{"signup", "contact"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := newServer(t, `{"success":true,"hostname":"www.example.test","action":"contact"}`, nil)
+
+			err := turnstile.New(srv.Client(), srv.URL, "secret", tt.hostname, tt.actions...).Verify(t.Context(), "tok", "")
+
+			require.NoError(t, err)
+		})
+	}
 }

@@ -16,7 +16,7 @@ go get github.com/yama6a/gokit/v2@latest
 | `zapx` | zap logger with JSON on stdout. Cores that redact secret fields, and `WithSink` to add a store such as a database table to an existing logger. |
 | `httpserver` | Root mux with `/healthz`, `/readyz` and `/metrics`, request middleware, bearer auth, RFC 9457 problems with an optional code, server timeouts with defaults, graceful shutdown. |
 | `httpclient` | `Send` runs a request and returns the body of a 2xx answer. An answer over the limit returns `ErrTooLarge`. Another status returns a `*StatusError` with status, headers and body. |
-| `turnstile` | Verifies a Cloudflare Turnstile token. Checks host and action, bounds the answer, and tells a rejected token (`ErrFailed`) from an unreachable Cloudflare (`ErrUnavailable`). |
+| `turnstile` | Verifies a Cloudflare Turnstile token. Checks the host and the allowed actions when set, bounds the answer, and tells a rejected token (`ErrFailed`) from an unreachable Cloudflare (`ErrUnavailable`). |
 | `secretbox` | AES-256-GCM seal and open with a base64 32-byte key. |
 | `googleid` | Verifies a Google ID token: signature, issuer, audience, expiry and a verified email. |
 
@@ -26,7 +26,7 @@ go get github.com/yama6a/gokit/v2@latest
 ```go
 b, err := httpclient.Send(hc, req, 1<<20) // ErrTooLarge over 1 MiB, *StatusError outside 2xx
 
-v := turnstile.New(hc, turnstile.VerifyURL, secret, "www.example.com")
+v := turnstile.New(hc, turnstile.VerifyURL, secret, "www.example.com", "contact", "signup")
 err = v.Verify(ctx, token, remoteIP) // errors.Is ErrFailed: reject, ErrUnavailable: try later
 ```
 
