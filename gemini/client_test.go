@@ -2,24 +2,15 @@ package gemini
 
 import (
 	"context"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"github.com/yama6a/gokit/v2/fakehttp"
 	"go.uber.org/zap"
 )
-
-type recorded struct {
-	Method      string
-	Path        string
-	APIKey      string
-	ContentType string
-	Body        []byte
-}
 
 func fixture(t *testing.T, name string) []byte {
 	t.Helper()
@@ -34,24 +25,19 @@ func testPrices() PriceTable {
 	}
 }
 
-// newTestClient serves one request with status and body and hands the request to the
-// returned channel.
-func newTestClient(t *testing.T, status int, body []byte) (*Client, <-chan recorded) {
+// newTestClient serves every request with status and body.
+func newTestClient(t *testing.T, status int, body []byte) (*Client, *fakehttp.Server) {
 	t.Helper()
-	reqs := make(chan recorded, 1)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b, _ := io.ReadAll(r.Body)
-		reqs <- recorded{r.Method, r.URL.Path, r.Header.Get("X-Goog-Api-Key"), r.Header.Get("Content-Type"), b}
+	srv := fakehttp.New(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(status)
 		_, _ = w.Write(body)
 	}))
-	t.Cleanup(srv.Close)
-	return NewClient(srv.URL+"/v1beta/", "gm-test", srv.Client(), testPrices(), zap.NewNop()), reqs
+	return NewClient(srv.URL+"/v1beta/", "gm-test", srv.Client(), testPrices(), zap.NewNop()), srv
 }
 
 func TestClient_GenerateImage(t *testing.T) {
 	t.Parallel()
-	c, reqs := newTestClient(t, http.StatusOK, fixture(t, "image_completed.json"))
+	c, srv := newTestClient(t, http.StatusOK, fixture(t, "image_completed.json"))
 
 	got, err := c.GenerateImage(context.Background(), ImageRequest{
 		Model:         "gemini-nano-banana-2.1",
@@ -63,11 +49,11 @@ func TestClient_GenerateImage(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	req := <-reqs
+	req := srv.Requests()[0]
 	require.Equal(t, http.MethodPost, req.Method)
 	require.Equal(t, "/v1beta/interactions", req.Path)
-	require.Equal(t, "gm-test", req.APIKey)
-	require.Equal(t, "application/json", req.ContentType)
+	require.Equal(t, "gm-test", req.Header.Get("X-Goog-Api-Key"))
+	require.Equal(t, "application/json", req.Header.Get("Content-Type"))
 	require.JSONEq(t, `{
 		"model": "gemini-nano-banana-2.1",
 		"input": [
@@ -105,7 +91,7 @@ func TestClient_GenerateImageUnpricedModel(t *testing.T) {
 
 func TestClient_GenerateImageWithoutOptions(t *testing.T) {
 	t.Parallel()
-	c, reqs := newTestClient(t, http.StatusOK, fixture(t, "image_completed.json"))
+	c, srv := newTestClient(t, http.StatusOK, fixture(t, "image_completed.json"))
 
 	_, err := c.GenerateImage(context.Background(), ImageRequest{Model: "gemini-nano-banana-2.1", Prompt: "A cat."})
 	require.NoError(t, err)
@@ -115,7 +101,7 @@ func TestClient_GenerateImageWithoutOptions(t *testing.T) {
 		"input": [{"type": "text", "text": "A cat."}],
 		"response_format": {"type": "image", "mime_type": "image/jpeg"},
 		"store": false
-	}`, string((<-reqs).Body))
+	}`, string(srv.Requests()[0].Body))
 }
 
 func TestClient_GenerateImageFailures(t *testing.T) {

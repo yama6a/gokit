@@ -36,3 +36,19 @@ func WriteProblem(w http.ResponseWriter, p Problem) {
 	w.WriteHeader(p.Status)
 	_ = json.NewEncoder(w).Encode(p) //nolint:errchkjson // Problem holds only strings and an int, so encoding cannot fail
 }
+
+// NotFound answers 404 "no such route". It fits chi's Router.NotFound.
+func NotFound(w http.ResponseWriter, r *http.Request) {
+	WriteProblem(w, Problem{Status: http.StatusNotFound, Detail: "no such route", Instance: r.URL.Path})
+}
+
+// MethodNotAllowed answers 405 "method not allowed on this route". It fits chi's Router.MethodNotAllowed.
+func MethodNotAllowed(w http.ResponseWriter, r *http.Request) {
+	WriteProblem(w, Problem{Status: http.StatusMethodNotAllowed, Detail: "method not allowed on this route", Instance: r.URL.Path})
+}
+
+// BadParameter answers 400 with err as the detail. It fits the ErrorHandlerFunc of an
+// oapi-codegen chi server, which reports a path or query parameter that does not bind.
+func BadParameter(w http.ResponseWriter, r *http.Request, err error) {
+	WriteProblem(w, Problem{Status: http.StatusBadRequest, Detail: err.Error(), Instance: r.URL.Path})
+}

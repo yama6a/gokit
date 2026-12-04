@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"errors"
 	"net/http"
 	"time"
 
@@ -14,7 +15,43 @@ func Middleware(logger *zap.Logger) []func(http.Handler) http.Handler {
 	return []func(http.Handler) http.Handler{
 		middleware.RequestID,
 		requestLogger(logger),
-		middleware.Recoverer,
+		recoverer(logger),
+	}
+}
+
+// recoverer logs a panic and answers a 500 problem. It re-panics http.ErrAbortHandler,
+// which net/http uses to abort a response on purpose.
+func recoverer(logger *zap.Logger) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			reqID := middleware.GetReqID(r.Context())
+
+			defer func() {
+				rvr := recover()
+				if rvr == nil {
+					return
+				}
+
+				if err, ok := rvr.(error); ok && errors.Is(err, http.ErrAbortHandler) {
+					panic(rvr)
+				}
+
+				logger.Error("panic",
+					zap.Any("panic", rvr),
+					zap.Stack("stack"),
+					zap.String("method", r.Method),
+					zap.String("path", r.URL.Path),
+					zap.String("request_id", reqID),
+				)
+
+				// A hijacked connection, such as a WebSocket, takes no status line.
+				if r.Header.Get("Connection") != "Upgrade" {
+					WriteProblem(w, Problem{Status: http.StatusInternalServerError, Instance: r.URL.Path})
+				}
+			}()
+
+			next.ServeHTTP(w, r)
+		})
 	}
 }
 

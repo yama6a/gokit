@@ -8,19 +8,101 @@ go get github.com/yama6a/gokit/v2@latest
 
 | Package | What it does |
 |---|---|
-| `retryhttp` | `http.RoundTripper` that retries by a policy the caller puts on the request context. Jittered backoff or fixed delays. Honors `Retry-After`. |
+| `retryhttp` | `http.RoundTripper` that retries by a policy the caller puts on the request context. Jittered backoff or fixed delays. Honors `Retry-After`. `WithDefaultPolicy` sets a policy for requests that carry none. `ParseRetryAfter` reads the header. |
 | `openai` | OpenAI client on `net/http`: Responses API for text, image input and strict JSON schema output, Images API for generate and edit, usage and cost per call. |
 | `gemini` | Gemini client on `net/http`: Interactions API for images with inline references, `store` off, usage and cost per call. |
 | `anthropic` | Claude client on `net/http`: Messages API for text with JSON schema output and inline image input, usage and cost per call. |
 | `pgretry` | `*sql.DB` on the pgx driver that retries a failed dial for up to 15 s, for example while a CloudNativePG switchover has no primary. Never retries once a statement may have reached the server. |
 | `pglock` | Postgres session advisory lock. `Acquire` and `Release` for one-off work such as migrations. `Run` keeps a function running while this process holds the lock, so one replica at a time runs a worker loop. |
 | `zapx` | zap logger with JSON on stdout. Cores that redact secret fields, and `WithSink` to add a store such as a database table to an existing logger. |
-| `httpserver` | Root mux with `/healthz`, `/readyz` and `/metrics`, request middleware, bearer auth, RFC 9457 problems with an optional code, server timeouts with defaults, graceful shutdown. |
+| `httpserver` | Root mux with `/healthz`, `/readyz` and `/metrics`, request middleware with panic recovery, bearer auth, CORS, RFC 9457 problems with an optional code, JSON answers, server timeouts with defaults, graceful shutdown. |
+| `httpclient` | `Send` runs a request and returns the body of a 2xx answer. An answer over the limit returns `ErrTooLarge`. Another status returns a `*StatusError` with status, headers and body. |
+| `turnstile` | Verifies a Cloudflare Turnstile token. Checks the host and the allowed actions when set, bounds the answer, and tells a rejected token (`ErrFailed`) from an unreachable Cloudflare (`ErrUnavailable`). |
+| `fakehttp` | Test-only recording fake HTTP server. See the section below. |
 | `secretbox` | AES-256-GCM seal and open with a base64 32-byte key. |
 | `googleid` | Verifies a Google ID token: signature, issuer, audience, expiry and a verified email. |
+| `flagenv` | Fills a `flag.FlagSet` from environment variables, then from the command line. The usage of each flag names its variable. `List` is a comma-separated flag value. |
+| `promreg` | Prometheus registry with the Go, process and build-info collectors. |
+| `jobmetrics` | Run count, duration and last-success time of a background job, labelled by `task`. Tasks of one namespace share the vectors. |
 
 - No package holds global state. Every constructor takes its dependencies, including the logger.
 - `openai`, `gemini` and `anthropic` do not retry. Give them an `*http.Client` whose transport is `retryhttp`.
+
+```go
+b, err := httpclient.Send(hc, req, 1<<20) // ErrTooLarge over 1 MiB, *StatusError outside 2xx
+
+v := turnstile.New(hc, turnstile.VerifyURL, secret, "www.example.com", "contact", "signup")
+err = v.Verify(ctx, token, remoteIP) // errors.Is ErrFailed: reject, ErrUnavailable: try later
+```
+
+## fakehttp
+
+`fakehttp` is for tests only. Production code must not import it.
+
+It starts an `httptest` server that records every request, with method, host, path, query, headers and body. `Server.Client` returns a client with its own transport, so parallel tests do not share the connection pool of `http.DefaultTransport`.
+
+```go
+routes := &fakehttp.Routes{}
+routes.On("POST", "/v1/responses", fakehttp.Reply{Status: 429}, fakehttp.Reply{Body: `{"id":"r1"}`})
+srv := fakehttp.New(t, routes)
+
+c := openai.NewClient(srv.URL+"/v1/", "sk-test", srv.Client(), prices, logger)
+// ... call c ...
+got := srv.Find("POST", "/v1/responses")
+```
+
+`Routes.On` answers each call with the next reply and repeats the last one. A route without replies answers 404. `Server.FailNext` makes the next request for one method and path fail with a given reply, whatever the handler is.
+
+## Config and metrics
+
+```go
+fs := flag.NewFlagSet("alerts-api", flag.ContinueOnError)
+fs.StringVar(&c.DatabaseURL, "database-url", "", "Postgres URL")
+fs.TextVar(&c.LogLevel, "log-level", zapcore.InfoLevel, "debug, info, warn or error")
+fs.Var((*flagenv.List)(&c.AllowedEmails), "allowed-emails", "comma-separated emails")
+
+env := flagenv.Env{
+	Prefix: "ALERTS_", // --log-level reads ALERTS_LOG_LEVEL
+	Rename: map[string]string{"database-url": "DATABASE_URL"},
+	Lookup: os.LookupEnv,
+}
+if err := env.Parse(fs, os.Args[1:]); err != nil {
+	return err // a bad log level stops the start
+}
+
+reg := promreg.New()
+poll := jobmetrics.New(reg, "alerts", "grafana_poll")
+start := time.Now()
+err := pollOnce(ctx)
+poll.Observe(start, err)
+```
+
+The `jobmetrics` label is `task`. Prometheus renames an app label `job` to `exported_job`.
+
+## httpserver
+
+```go
+r := chi.NewRouter()
+r.Use(httpserver.Middleware(logger)...)
+r.Use(httpserver.CORS(cors.Options{AllowedOrigins: origins}))
+r.Use(auth)
+r.NotFound(httpserver.NotFound)
+r.MethodNotAllowed(httpserver.MethodNotAllowed)
+api := gen.HandlerWithOptions(h, gen.ChiServerOptions{BaseRouter: r, ErrorHandlerFunc: httpserver.BadParameter})
+
+srv := httpserver.New(httpserver.Options{Addr: ":8080", API: api, Logger: logger})
+err := srv.Run(ctx)
+```
+
+| Helper | What it does |
+|---|---|
+| `Middleware` | Request ID, one INFO log line per request, panic recovery. A panic logs at ERROR with its stack and request ID, and answers a 500 problem. |
+| `CORS` | `github.com/go-chi/cors` with the given options. It answers a preflight with 204 before later middleware, because a preflight carries no credentials. |
+| `NotFound`, `MethodNotAllowed`, `BadParameter` | 404, 405 and 400 problems for the chi router and the oapi-codegen parameter binder. |
+| `WriteProblem` | RFC 9457 `application/problem+json` answer. |
+| `WriteJSON` | Encodes the whole value before it writes. An encode failure answers a 500 problem, never a cut-off 200. |
+| `BearerAuth`, `BearerToken` | Bearer token check, and the token of an `Authorization: Bearer` header. |
+| `ClientIP` | `Cf-Connecting-Ip`, else the peer address. Use it only behind Cloudflare, because any client can set that header. |
 
 ## pglock
 
