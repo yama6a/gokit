@@ -261,7 +261,7 @@ resp, err := c.Respond(ctx, openai.Request{Model: "gpt-5-mini", Input: "Hello"})
 
 ## Releases
 
-Every merge to `main` tags a release. A `release:major` or `release:minor` label on the PR picks the bump, patch otherwise.
+Every merge to `main` that carries a release label tags a release. The label on the PR picks the bump: `major`, `minor` or `patch`. The label `skip-release` releases nothing. The `release label` check fails a PR without exactly one of the four.
 
 - One major release holds a whole batch of breaking changes, so each consumer changes its imports once per batch.
 - Prepare the consumer PRs before the major merges. Each consumer then moves as soon as the tag exists.
