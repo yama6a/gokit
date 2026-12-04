@@ -10,6 +10,8 @@ import (
 // Policy tells the Transport how to retry one request.
 // Attempts counts all tries, so 1 means no retry.
 // Base is the first backoff ceiling and doubles per attempt up to Max.
+// A Retry-After header from the server replaces the computed wait. It is capped at Max, or
+// at the last Delays entry when Max is 0 and Delays is set. With neither, it is not capped.
 // RetryOn defaults to DefaultRetryOn when nil.
 type Policy struct {
 	Attempts int
