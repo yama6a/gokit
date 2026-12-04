@@ -47,9 +47,8 @@ type ImageResult struct {
 	// MimeType is the type of every image in Images, for example image/png.
 	MimeType string
 	Usage    ImageUsage
-	CostUSD  float64
-	// Priced is false when the price table does not hold the model. CostUSD is then 0.
-	Priced bool
+	// CostUSD is 0 when the price table does not hold the model.
+	CostUSD float64
 }
 
 // ImageUsage counts the tokens of one Images call. InputTokens and OutputTokens are the
@@ -136,10 +135,7 @@ func (c *Client) imageResult(req ImageRequest, r *imagesResponse) (ImageResult, 
 		res.Usage.OutputTextTokens = d.TextTokens
 		res.Usage.OutputImageTokens = d.ImageTokens
 	}
-	if p, ok := c.price(req.Model); ok {
-		res.CostUSD = res.Usage.USD(p)
-		res.Priced = true
-	}
+	res.CostUSD = res.Usage.USD(c.price(req.Model))
 
 	res.Images = make([][]byte, 0, len(r.Data))
 	for i, d := range r.Data {

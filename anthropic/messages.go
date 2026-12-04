@@ -39,11 +39,10 @@ type Response struct {
 	ID    string
 	Model string
 	// Text joins every text block of the answer.
-	Text    string
-	Usage   Usage
+	Text  string
+	Usage Usage
+	// CostUSD is 0 when the price table does not hold the model.
 	CostUSD float64
-	// Priced is false when the price table does not hold the model. CostUSD is then 0.
-	Priced bool
 }
 
 type messageRequest struct {
@@ -121,16 +120,13 @@ func (c *Client) Respond(ctx context.Context, req Request) (Response, error) {
 	}
 
 	var m messageResponse
-	if err := c.postJSON(ctx, "/v1/messages", payload, &m); err != nil {
+	if err := c.postJSON(ctx, "/messages", payload, &m); err != nil {
 		return Response{}, err
 	}
 
 	usage := Usage{InputTokens: m.Usage.InputTokens, OutputTokens: m.Usage.OutputTokens}
 	resp := Response{ID: m.ID, Model: m.Model, Usage: usage}
-	if p, ok := c.price(req.Model); ok {
-		resp.CostUSD = usage.USD(p)
-		resp.Priced = true
-	}
+	resp.CostUSD = usage.USD(c.price(req.Model))
 
 	if err := m.stopError(); err != nil {
 		return resp, err

@@ -1,10 +1,13 @@
 package googleid
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
+	"io"
+	"net/http"
 	"testing"
 	"time"
 
@@ -84,4 +87,41 @@ func TestVerifier_Verify(t *testing.T) {
 			require.Equal(t, want, got)
 		})
 	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestNew_FetchesKeysWithClient(t *testing.T) {
+	t.Parallel()
+
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	jwks, err := json.Marshal(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: key.Public(), Algorithm: "RS256", Use: "sig"}}})
+	require.NoError(t, err)
+
+	var fetched []string
+	hc := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		fetched = append(fetched, r.URL.String())
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": {"application/json"}},
+			Body:       io.NopCloser(bytes.NewReader(jwks)),
+			Request:    r,
+		}, nil
+	})}
+	token := sign(t, key, map[string]any{
+		"iss":            "https://accounts.google.com",
+		"aud":            clientID,
+		"sub":            "1",
+		"email":          "a@example.com",
+		"email_verified": true,
+		"exp":            time.Now().Add(time.Hour).Unix(),
+	})
+
+	got, err := New(t.Context(), clientID, hc).Verify(t.Context(), token)
+	require.NoError(t, err)
+	require.Equal(t, "a@example.com", got.Email)
+	require.Equal(t, []string{certsURL}, fetched)
 }

@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
-	"github.com/yama6a/gokit/httpserver"
+	"github.com/yama6a/gokit/v2/httpserver"
 )
 
 func do(t *testing.T, h http.Handler, method, path string) *httptest.ResponseRecorder {
@@ -190,63 +190,76 @@ func TestServer_RunServeError(t *testing.T) {
 func TestServer_RunDrainsInFlightRequest(t *testing.T) {
 	t.Parallel()
 
-	started := make(chan struct{})
-	release := make(chan struct{})
-	api := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		close(started)
-		<-release
-		_, _ = w.Write([]byte("finished"))
-	})
-
-	ln := listen(t)
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-
-	done := runAsync(ctx, httpserver.New(httpserver.Options{Listener: ln, API: api, DrainTimeout: 10 * time.Second}))
-
-	type result struct {
-		status int
-		body   string
-		err    error
+	tests := []struct {
+		name  string
+		drain time.Duration
+	}{
+		{name: "with limit", drain: 10 * time.Second},
+		{name: "no limit", drain: -1},
 	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	resCh := make(chan result, 1)
+			started := make(chan struct{})
+			release := make(chan struct{})
+			api := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				close(started)
+				<-release
+				_, _ = w.Write([]byte("finished"))
+			})
 
-	go func() {
-		resp, err := get(t, "http://"+ln.Addr().String()+"/slow")
-		if err != nil {
-			resCh <- result{err: err}
+			ln := listen(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
 
-			return
-		}
-		defer resp.Body.Close()
+			done := runAsync(ctx, httpserver.New(httpserver.Options{Listener: ln, API: api, DrainTimeout: tt.drain}))
 
-		b, err := io.ReadAll(resp.Body)
-		resCh <- result{status: resp.StatusCode, body: string(b), err: err}
-	}()
+			type result struct {
+				status int
+				body   string
+				err    error
+			}
 
-	<-started
-	cancel()
+			resCh := make(chan result, 1)
 
-	require.Eventually(t, func() bool {
-		conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", ln.Addr().String())
-		if err == nil {
-			_ = conn.Close()
-		}
+			go func() {
+				resp, err := get(t, "http://"+ln.Addr().String()+"/slow")
+				if err != nil {
+					resCh <- result{err: err}
 
-		return err != nil
-	}, 5*time.Second, 5*time.Millisecond)
+					return
+				}
+				defer resp.Body.Close()
 
-	select {
-	case err := <-done:
-		t.Fatalf("Run returned before the in-flight request finished: %v", err)
-	default:
+				b, err := io.ReadAll(resp.Body)
+				resCh <- result{status: resp.StatusCode, body: string(b), err: err}
+			}()
+
+			<-started
+			cancel()
+
+			require.Eventually(t, func() bool {
+				conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", ln.Addr().String())
+				if err == nil {
+					_ = conn.Close()
+				}
+
+				return err != nil
+			}, 5*time.Second, 5*time.Millisecond)
+
+			select {
+			case err := <-done:
+				t.Fatalf("Run returned before the in-flight request finished: %v", err)
+			default:
+			}
+
+			close(release)
+
+			require.Equal(t, result{status: 200, body: "finished"}, <-resCh)
+			require.NoError(t, <-done)
+		})
 	}
-
-	close(release)
-
-	require.Equal(t, result{status: 200, body: "finished"}, <-resCh)
-	require.NoError(t, <-done)
 }
 
 func TestServer_RunDrainTimeout(t *testing.T) {

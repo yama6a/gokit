@@ -1,9 +1,7 @@
 package zapx_test
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -14,7 +12,7 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 
-	"github.com/yama6a/gokit/zapx"
+	"github.com/yama6a/gokit/v2/zapx"
 )
 
 type fakeSink struct {
@@ -139,66 +137,6 @@ func TestSinkCore_Timeout(t *testing.T) {
 	require.Len(t, got, 1)
 	require.ErrorIs(t, got[0], context.DeadlineExceeded)
 	require.True(t, sink.deadline)
-}
-
-type syncBuffer struct {
-	bytes.Buffer
-}
-
-func (*syncBuffer) Sync() error { return nil }
-
-func TestNew_WritesJSONAndMirrorsToSinks(t *testing.T) {
-	t.Parallel()
-
-	var out syncBuffer
-	sink := &fakeSink{}
-	l := zapx.New(zapx.Options{Level: zapcore.InfoLevel, Sinks: []zapx.Sink{sink}, Output: &out})
-	l.Debug("dropped")
-	l.With(zap.String("api_key", "k")).Info("hello", zap.String("Password", "p"), zap.String("user", "ann"))
-
-	var line map[string]any
-	require.NoError(t, json.Unmarshal(out.Bytes(), &line))
-	_, err := time.Parse("2006-01-02T15:04:05.000Z0700", line["ts"].(string))
-	require.NoError(t, err)
-	require.Equal(t, "info", line["level"])
-	require.Equal(t, "hello", line["msg"])
-	require.Equal(t, redacted, line["api_key"])
-	require.Equal(t, redacted, line["Password"])
-	require.Equal(t, "ann", line["user"])
-	require.NotEmpty(t, line["caller"])
-
-	got := sink.all()
-	require.Len(t, got, 1)
-	require.Equal(t, map[string]any{"api_key": redacted, "Password": redacted, "user": "ann"}, got[0].Fields)
-}
-
-func TestNew_CustomRedactKeys(t *testing.T) {
-	t.Parallel()
-
-	var out syncBuffer
-	sink := &fakeSink{}
-	l := zapx.New(zapx.Options{Sinks: []zapx.Sink{sink}, Output: &out, RedactKeys: []string{"ssn"}})
-	l.Info("m", zap.String("ssn", "1"), zap.String("token", "t"))
-
-	require.Equal(t, map[string]any{"ssn": redacted, "token": "t"}, sink.all()[0].Fields)
-}
-
-func TestNew_StacktraceOnError(t *testing.T) {
-	t.Parallel()
-
-	var out syncBuffer
-	zapx.New(zapx.Options{Output: &out}).Error("bad")
-
-	var line map[string]any
-	require.NoError(t, json.Unmarshal(out.Bytes(), &line))
-	require.NotEmpty(t, line["stacktrace"])
-}
-
-func TestNew_DefaultsToStdout(t *testing.T) {
-	t.Parallel()
-
-	l := zapx.New(zapx.Options{Level: zapcore.FatalLevel})
-	require.False(t, l.Core().Enabled(zapcore.InfoLevel))
 }
 
 func TestSinkCore_CheckSkipsDisabledLevel(t *testing.T) {

@@ -3,18 +3,18 @@
 Shared Go packages for yama6a services.
 
 ```bash
-go get github.com/yama6a/gokit@latest
+go get github.com/yama6a/gokit/v2@latest
 ```
 
 | Package | What it does |
 |---|---|
 | `retryhttp` | `http.RoundTripper` that retries by a policy the caller puts on the request context. Jittered backoff or fixed delays. Honors `Retry-After`. |
 | `openai` | OpenAI client on `net/http`: Responses API for text, image input and strict JSON schema output, Images API for generate and edit, usage and cost per call. |
-| `gemini` | Gemini client on `net/http`: Interactions API for text with JSON schema output and inline image input, and for images with inline references, `store` off, usage and cost per call. |
+| `gemini` | Gemini client on `net/http`: Interactions API for images with inline references, `store` off, usage and cost per call. |
 | `anthropic` | Claude client on `net/http`: Messages API for text with JSON schema output and inline image input, usage and cost per call. |
 | `pgretry` | `*sql.DB` on the pgx driver that retries a failed dial for up to 15 s, for example while a CloudNativePG switchover has no primary. Never retries once a statement may have reached the server. |
-| `zapx` | zap cores: one redacts secret fields, one mirrors entries into a store such as a database table. |
-| `httpserver` | Root mux with `/healthz`, `/readyz` and `/metrics`, request middleware, bearer auth, RFC 9457 problems with an optional code, server timeouts, graceful shutdown. |
+| `zapx` | zap logger with JSON on stdout. Cores that redact secret fields, and `WithSink` to add a store such as a database table to an existing logger. |
+| `httpserver` | Root mux with `/healthz`, `/readyz` and `/metrics`, request middleware, bearer auth, RFC 9457 problems with an optional code, server timeouts with defaults, graceful shutdown. |
 | `secretbox` | AES-256-GCM seal and open with a base64 32-byte key. |
 | `googleid` | Verifies a Google ID token: signature, issuer, audience, expiry and a verified email. |
 
@@ -24,3 +24,7 @@ go get github.com/yama6a/gokit@latest
 ## Releases
 
 Every merge to `main` tags a release. A `release:major` or `release:minor` label on the PR picks the bump, patch otherwise.
+
+- One major release holds a whole batch of breaking changes, so each consumer changes its imports once per batch.
+- Prepare the consumer PRs before the major merges. Each consumer then moves as soon as the tag exists.
+- A major bump also changes the module path. `v3` needs `module github.com/yama6a/gokit/v3` in `go.mod` and new import paths, or `go get` rejects the tag.

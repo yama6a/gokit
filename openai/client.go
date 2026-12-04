@@ -79,12 +79,12 @@ func (c *Client) post(ctx context.Context, path, contentType string, body []byte
 
 // price returns the price of the first model in the table. A response names a dated
 // snapshot such as gpt-5-mini-2025-08-07, so callers pass the requested model first.
-func (c *Client) price(models ...string) (Price, bool) {
+func (c *Client) price(models ...string) Price {
 	for _, m := range models {
 		if p, ok := c.prices[m]; ok {
-			return p, true
+			return p
 		}
 	}
 	c.logger.Warn("openai model has no price, cost recorded as 0", zap.Strings("models", models))
-	return Price{}, false
+	return Price{}
 }

@@ -30,7 +30,6 @@ func fixture(t *testing.T, name string) []byte {
 
 func testPrices() PriceTable {
 	return PriceTable{
-		"gemini-4-argon":         {Input: 2, CachedInput: 0.1, Output: 10},
 		"gemini-nano-banana-2.1": {Input: 1.5, Output: 7.5, ImageOutput: 30},
 	}
 }
@@ -50,117 +49,6 @@ func newTestClient(t *testing.T, status int, body []byte) (*Client, <-chan recor
 	return NewClient(srv.URL+"/v1beta/", "gm-test", srv.Client(), testPrices(), zap.NewNop()), reqs
 }
 
-func TestClient_Respond(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		req      TextRequest
-		wantBody string
-	}{
-		{
-			name: "schema and system instruction",
-			req: TextRequest{
-				Model:             "gemini-4-argon",
-				SystemInstruction: "You write short social media posts.",
-				Input:             "A post about the Riksbank.",
-				Schema:            map[string]any{"type": "object", "required": []string{"text"}},
-			},
-			wantBody: `{
-				"model": "gemini-4-argon",
-				"input": "A post about the Riksbank.",
-				"system_instruction": "You write short social media posts.",
-				"response_format": {
-					"type": "text",
-					"mime_type": "application/json",
-					"schema": {"type": "object", "required": ["text"]}
-				},
-				"store": false
-			}`,
-		},
-		{
-			name:     "plain text",
-			req:      TextRequest{Model: "gemini-4-argon", Input: "A post about the Riksbank."},
-			wantBody: `{"model": "gemini-4-argon", "input": "A post about the Riksbank.", "store": false}`,
-		},
-		{
-			name: "inline images",
-			req: TextRequest{
-				Model: "gemini-4-argon",
-				Input: "Describe the photos.",
-				Images: []InlineImage{
-					{MimeType: "image/jpeg", Data: []byte("first")},
-					{MimeType: "image/png", Data: []byte("second")},
-				},
-			},
-			wantBody: `{
-				"model": "gemini-4-argon",
-				"input": [
-					{"type": "text", "text": "Describe the photos."},
-					{"type": "image", "data": "Zmlyc3Q=", "mime_type": "image/jpeg"},
-					{"type": "image", "data": "c2Vjb25k", "mime_type": "image/png"}
-				],
-				"store": false
-			}`,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			c, reqs := newTestClient(t, http.StatusOK, fixture(t, "text_completed.json"))
-
-			got, err := c.Respond(context.Background(), tt.req)
-			require.NoError(t, err)
-
-			req := <-reqs
-			require.Equal(t, http.MethodPost, req.Method)
-			require.Equal(t, "/v1beta/interactions", req.Path)
-			require.Equal(t, "gm-test", req.APIKey)
-			require.Equal(t, "application/json", req.ContentType)
-			require.JSONEq(t, tt.wantBody, string(req.Body))
-
-			usage := Usage{InputTokens: 1500, CachedTokens: 1000, OutputTokens: 200, ThoughtTokens: 300}
-			require.Equal(t, Response{
-				ID:      "v1_ChdPU0F4YWFtNkFwS2kxZThQZ05lbXdROBIX",
-				Model:   "gemini-4-argon",
-				Text:    `{"text":"Riksbanken sänker räntan","topicTag":"ränta"}`,
-				Usage:   usage,
-				CostUSD: (500*2 + 1000*0.1 + 500*10) / 1e6,
-				Priced:  true,
-			}, got)
-		})
-	}
-}
-
-func TestClient_RespondIncomplete(t *testing.T) {
-	t.Parallel()
-	c, _ := newTestClient(t, http.StatusOK, fixture(t, "text_incomplete.json"))
-
-	got, err := c.Respond(context.Background(), TextRequest{Model: "gemini-4-argon", Input: "x"})
-
-	require.ErrorIs(t, err, ErrIncomplete)
-	require.EqualError(t, err, "gemini: interaction incomplete: max_tokens: The output reached the token limit.")
-	require.Equal(t, Response{
-		ID:      "v1_incomplete",
-		Model:   "gemini-4-argon",
-		Text:    "Riksbanken sänker",
-		Usage:   Usage{InputTokens: 100, OutputTokens: 50},
-		CostUSD: (100*2 + 50*10) / 1e6,
-		Priced:  true,
-	}, got)
-}
-
-func TestClient_RespondUnpricedModel(t *testing.T) {
-	t.Parallel()
-	c, _ := newTestClient(t, http.StatusOK, fixture(t, "text_incomplete.json"))
-
-	got, err := c.Respond(context.Background(), TextRequest{Model: "gemini-unknown", Input: "x"})
-
-	require.ErrorIs(t, err, ErrIncomplete)
-	require.False(t, got.Priced)
-	require.Zero(t, got.CostUSD)
-}
-
 func TestClient_GenerateImage(t *testing.T) {
 	t.Parallel()
 	c, reqs := newTestClient(t, http.StatusOK, fixture(t, "image_completed.json"))
@@ -176,6 +64,10 @@ func TestClient_GenerateImage(t *testing.T) {
 	require.NoError(t, err)
 
 	req := <-reqs
+	require.Equal(t, http.MethodPost, req.Method)
+	require.Equal(t, "/v1beta/interactions", req.Path)
+	require.Equal(t, "gm-test", req.APIKey)
+	require.Equal(t, "application/json", req.ContentType)
 	require.JSONEq(t, `{
 		"model": "gemini-nano-banana-2.1",
 		"input": [
@@ -197,8 +89,18 @@ func TestClient_GenerateImage(t *testing.T) {
 		MimeType: "image/jpeg",
 		Usage:    usage,
 		CostUSD:  (2340*1.5 + 420*7.5 + 1680*30) / 1e6,
-		Priced:   true,
 	}, got)
+}
+
+func TestClient_GenerateImageUnpricedModel(t *testing.T) {
+	t.Parallel()
+	c, _ := newTestClient(t, http.StatusOK, fixture(t, "image_completed.json"))
+
+	got, err := c.GenerateImage(context.Background(), ImageRequest{Model: "gemini-unknown", Prompt: "x"})
+
+	require.NoError(t, err)
+	require.NotEmpty(t, got.Image)
+	require.Zero(t, got.CostUSD)
 }
 
 func TestClient_GenerateImageWithoutOptions(t *testing.T) {
@@ -229,6 +131,11 @@ func TestClient_GenerateImageFailures(t *testing.T) {
 			wantErr: ErrFailed,
 			wantMsg: `gemini: interaction failed: status "failed": image_safety: Safety violations blocked image generation.`,
 		},
+		{
+			fixture: "image_incomplete.json",
+			wantErr: ErrIncomplete,
+			wantMsg: "gemini: interaction incomplete: max_tokens: The output reached the token limit.",
+		},
 		{fixture: "image_none.json", wantErr: ErrNoImage, wantMsg: "gemini: no image in the answer"},
 		{fixture: "image_bad_base64.json", wantMsg: "gemini: decode image: illegal base64 data at input byte 3"},
 	}
@@ -244,7 +151,7 @@ func TestClient_GenerateImageFailures(t *testing.T) {
 				require.ErrorIs(t, err, tt.wantErr)
 			}
 			require.Nil(t, got.Image)
-			require.True(t, got.Priced)
+			require.NotZero(t, got.CostUSD)
 		})
 	}
 }
@@ -293,7 +200,7 @@ func TestClient_APIErrors(t *testing.T) {
 			t.Parallel()
 			c, _ := newTestClient(t, tt.status, fixture(t, tt.fixture))
 
-			_, err := c.Respond(context.Background(), TextRequest{Model: "gemini-4-argon", Input: "x"})
+			_, err := c.GenerateImage(context.Background(), ImageRequest{Model: "gemini-nano-banana-2.1", Prompt: "x"})
 
 			var apiErr *APIError
 			require.ErrorAs(t, err, &apiErr)

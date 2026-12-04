@@ -72,10 +72,10 @@ func (c *Client) postJSON(ctx context.Context, path string, payload, out any) er
 	return nil
 }
 
-func (c *Client) price(model string) (Price, bool) {
+func (c *Client) price(model string) Price {
 	if p, ok := c.prices[model]; ok {
-		return p, true
+		return p
 	}
 	c.logger.Warn("gemini model has no price, cost recorded as 0", zap.String("model", model))
-	return Price{}, false
+	return Price{}
 }

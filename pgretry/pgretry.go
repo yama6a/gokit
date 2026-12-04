@@ -17,7 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 	"go.uber.org/zap"
 
-	"github.com/yama6a/gokit/internal/backoff"
+	"github.com/yama6a/gokit/v2/internal/backoff"
 )
 
 const (

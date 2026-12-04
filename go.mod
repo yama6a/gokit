@@ -1,4 +1,4 @@
-module github.com/yama6a/gokit
+module github.com/yama6a/gokit/v2
 
 go 1.27.4
 
