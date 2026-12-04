@@ -38,9 +38,17 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("openai: status %d: %s (type %q, code %q)", e.Status, e.Message, e.Type, e.Code)
 }
 
-// QuotaExhausted reports whether the account has no quota left. OpenAI reports this as a 429.
+// QuotaExhausted reports whether the quota, a spend limit or the credit balance is used up.
+// OpenAI reports each as a 429.
 func (e *APIError) QuotaExhausted() bool {
-	return e.Code == "insufficient_quota" || e.Type == "insufficient_quota"
+	// https://developers.openai.com/api/docs/guides/error-codes and
+	// https://developers.openai.com/api/docs/guides/spend-limits list the codes.
+	switch e.Code {
+	case "insufficient_quota", "project_spend_limit_exceeded", "organization_spend_limit_exceeded",
+		"organization_usage_limit_exceeded", "credit_balance_exhausted":
+		return true
+	}
+	return e.Type == "insufficient_quota"
 }
 
 // Retryable reports whether the same request may succeed later: true for 429 and 5xx,

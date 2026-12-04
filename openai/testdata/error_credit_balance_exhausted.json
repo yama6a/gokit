@@ -1,0 +1,8 @@
+{
+  "error": {
+    "message": "Your credit balance is exhausted.",
+    "type": "requests",
+    "param": null,
+    "code": "credit_balance_exhausted"
+  }
+}

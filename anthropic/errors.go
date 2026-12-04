@@ -18,9 +18,6 @@ var (
 	ErrRefused = errors.New("anthropic: model refused the request")
 )
 
-// spendCapCode marks the 429 of a monthly spend cap, which lasts until the next month.
-const spendCapCode = "enforced_spend_limit_reached"
-
 var _ error = (*APIError)(nil)
 
 // APIError is a non-200 answer of the API.
@@ -35,9 +32,15 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("anthropic: status %d: %s (type %q, code %q)", e.Status, e.Message, e.Type, e.Code)
 }
 
-// QuotaExhausted reports whether the monthly spend cap is reached. Claude reports this as a 429.
+// QuotaExhausted reports whether a spend cap or spend limit is reached, or the credit is used up.
+// Claude reports the tier spend cap and the contract spend limit as a 429, the linked organization's limit as a 402.
 func (e *APIError) QuotaExhausted() bool {
-	return e.Code == spendCapCode
+	// https://platform.claude.com/docs/en/api/messages lists the codes under Errors.
+	switch e.Code {
+	case "enforced_spend_limit_reached", "contract_spend_limit_reached", "linked_organization_spend_limit_reached":
+		return true
+	}
+	return false
 }
 
 // Retryable reports whether the same request may succeed later: true for 429 and 5xx,

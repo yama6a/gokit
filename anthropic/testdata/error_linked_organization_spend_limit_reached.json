@@ -1,0 +1,1 @@
+{"type": "error", "error": {"type": "billing_error", "message": "The linked organization has reached a spend limit or lacks credit.", "details": {"error_code": "linked_organization_spend_limit_reached"}}, "request_id": "req_1"}

@@ -22,6 +22,8 @@ func TestAPIError_QuotaExhausted(t *testing.T) {
 		want    bool
 	}{
 		{fixture: "error_spend_cap.json", status: http.StatusTooManyRequests, want: true},
+		{fixture: "error_contract_spend_limit_reached.json", status: http.StatusTooManyRequests, want: true},
+		{fixture: "error_linked_organization_spend_limit_reached.json", status: http.StatusPaymentRequired, want: true},
 		{fixture: "error_rate_limit.json", status: http.StatusTooManyRequests},
 		{fixture: "error_billing.json", status: http.StatusPaymentRequired},
 		{fixture: "error_overloaded.json", status: 529},

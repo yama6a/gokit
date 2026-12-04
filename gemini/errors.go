@@ -36,6 +36,7 @@ func (e *APIError) Error() string {
 // QuotaExhausted reports whether the account has no quota left: a 429 for the daily quota,
 // or a 402 for a used-up Prepay credit balance.
 func (e *APIError) QuotaExhausted() bool {
+	// https://ai.google.dev/gemini-api/docs/api-errors lists the codes.
 	return e.Code == "quota_exceeded" || e.Status == http.StatusPaymentRequired
 }
 
