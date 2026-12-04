@@ -61,17 +61,62 @@ func TestMiddleware_GeneratesRequestID(t *testing.T) {
 	require.NotEmpty(t, rec.Header().Get("X-Seen-Id"))
 }
 
-func TestMiddleware_RecoversPanicAndLogs500(t *testing.T) {
+func TestMiddleware_RecoversPanic(t *testing.T) {
 	t.Parallel()
 
-	core, logs := observer.New(zap.InfoLevel)
-	rec := httptest.NewRecorder()
+	tests := []struct {
+		name     string
+		upgrade  bool
+		wantBody string
+	}{
+		{name: "plain request", wantBody: `{"type":"about:blank","title":"Internal Server Error","status":500,"instance":"/boom"}` + "\n"},
+		{name: "upgrade request gets no problem", upgrade: true},
+	}
 
-	newRouter(zap.New(core)).ServeHTTP(rec, newRequest(t, http.MethodGet, "/boom"))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	require.Equal(t, http.StatusInternalServerError, rec.Code)
+			core, logs := observer.New(zap.InfoLevel)
+			rec := httptest.NewRecorder()
+			req := newRequest(t, http.MethodGet, "/boom")
+			req.Header.Set("X-Request-ID", "req-1")
+			if tt.upgrade {
+				req.Header.Set("Connection", "Upgrade")
+			}
 
-	entries := logs.All()
-	require.Len(t, entries, 1)
-	require.EqualValues(t, 500, entries[0].ContextMap()["status"])
+			newRouter(zap.New(core)).ServeHTTP(rec, req)
+
+			require.Equal(t, tt.wantBody, rec.Body.String())
+
+			entries := logs.All()
+			require.Len(t, entries, 2)
+
+			require.Equal(t, zap.ErrorLevel, entries[0].Level)
+			require.Equal(t, "panic", entries[0].Message)
+			fields := entries[0].ContextMap()
+			require.Equal(t, "boom", fields["panic"])
+			require.Equal(t, "req-1", fields["request_id"])
+			require.Equal(t, "/boom", fields["path"])
+			require.Contains(t, fields["stack"], "middleware_test.go")
+
+			require.Equal(t, "request", entries[1].Message)
+			if !tt.upgrade {
+				require.Equal(t, "application/problem+json", rec.Header().Get("Content-Type"))
+				require.EqualValues(t, 500, entries[1].ContextMap()["status"])
+			}
+		})
+	}
+}
+
+func TestMiddleware_RepanicsAbortHandler(t *testing.T) {
+	t.Parallel()
+
+	r := chi.NewRouter()
+	r.Use(httpserver.Middleware(zap.NewNop())...)
+	r.Get("/abort", func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) })
+
+	require.PanicsWithValue(t, http.ErrAbortHandler, func() {
+		r.ServeHTTP(httptest.NewRecorder(), newRequest(t, http.MethodGet, "/abort"))
+	})
 }
