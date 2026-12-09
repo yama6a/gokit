@@ -137,6 +137,8 @@ err := srv.Run(ctx)
 | `ClientIP` | `Cf-Connecting-Ip`, else the peer address. Use it only behind Cloudflare, because any client can set that header. |
 | `DecodeJSON` | Decodes a body of one JSON value and rejects unknown fields. Every error wraps `fault.ErrMalformed`. |
 
+- Leave `Options.Ready` nil unless the pod has state of its own that can break, such as a SQLite file on its own volume. Never check Postgres, Redis or another service that every replica shares. When it is down, every pod fails the probe at once, the Service has no endpoints, and the gateway answers 503 for the whole host.
+
 ## fault
 
 A package names its own errors on top of the shared classes. The handler picks the status from the class and shows the client only the detail text.
