@@ -210,8 +210,8 @@ pglock.Run(ctx, db, workerLockKey, logger, func(ctx context.Context) error {
 ```
 
 - `Run` pings the lock connection every 5 s. When a ping fails, Postgres may already have given the lock to another process, so `Run` cancels the function's context.
-- `Run` then queues for the lock again, with a wait from 1 s doubling to 10 s. It logs at WARN, and at ERROR once the outage passes 1 minute. A CloudNativePG switchover takes about 10 s.
-- When the function returns before `ctx` ends, `Run` releases the lock, logs the error and queues again after 1 s.
+- `Run` then queues for the lock again, with a wait from 1 s doubling to 10 s. It logs at INFO, and at ERROR once the outage passes 1 minute. A CloudNativePG switchover takes about 10 s, so it writes no WARN line.
+- When the function returns before `ctx` ends, `Run` releases the lock, logs the error at WARN and queues again after 1 s.
 - Each lock holds one connection of the pool. Size `SetMaxOpenConns` for it.
 
 ## pgstore
