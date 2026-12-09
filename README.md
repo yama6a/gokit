@@ -22,6 +22,7 @@ go get github.com/yama6a/gokit/v2@latest
 | `oapivalidate` | Middleware that checks each request against an OpenAPI spec and answers a broken request with a problem. |
 | `httpclient` | `Send` runs a request and returns the body of a 2xx answer. An answer over the limit returns `ErrTooLarge`. Another status returns a `*StatusError` with status, headers and body. |
 | `turnstile` | Verifies a Cloudflare Turnstile token. Checks the host and the allowed actions when set, bounds the answer, and tells a rejected token (`ErrFailed`) from an unreachable Cloudflare (`ErrUnavailable`). |
+| `ratelimit` | Redis fixed-window rate limiter that fails open, the IETF `RateLimit-Policy` and `RateLimit` headers, and `Middleware` that answers 429 with a problem. The caller supplies the key function and the windows. |
 | `fakehttp` | Test-only recording fake HTTP server. See the section below. |
 | `secretbox` | AES-256-GCM seal and open with a base64 32-byte key. |
 | `googleid` | Verifies a Google ID token: signature, issuer, audience, expiry and a verified email. |
