@@ -25,6 +25,7 @@ Shared Go packages for the yama6a services. Module `github.com/yama6a/gokit/v2`,
 | `pgstore/` | `Open`, `Migrate`, transactions, query helpers, constraint errors and paged lists that every service store shares. `testdata/migrations/` feeds its tests |
 | `pglock/` | Postgres session advisory locks: `Acquire`, `Release`, and `Run` for a worker loop that one replica runs at a time |
 | `pgstoretest/` | test only. `NewDB` gives a test its own migrated database through `pgsandbox` |
+| `ratelimit/` | Redis fixed-window `Limiter` that fails open, `Result` with the IETF rate limit headers, and `Middleware` that answers 429. Limits and key functions stay in each app |
 | `fakehttp/` | test only. Recording fake HTTP server with canned replies |
 | `internal/backoff/` | the backoff ceiling and the context-aware sleep that `retryhttp` and `pgretry` share |
 | `internal/httpbody/` | `Peek` reads up to 64 KiB of a response body and puts it back. `RetryOn` of the three LLM clients uses it to read the body of a 429 |
