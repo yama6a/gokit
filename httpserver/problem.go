@@ -10,10 +10,29 @@ type Problem struct {
 	Type     string `json:"type"`
 	Title    string `json:"title"`
 	Status   int    `json:"status"`
-	Detail   string `json:"detail,omitempty"`
-	Instance string `json:"instance,omitempty"`
+	Detail   string `json:"detail"`
+	Instance string `json:"instance"`
 	// Code is an RFC 9457 extension member that names the cause for a client.
-	Code string `json:"code,omitempty"`
+	Code string `json:"code"`
+}
+
+// MarshalJSON writes an empty Detail, Instance or Code as null, so a client always gets every member.
+func (p Problem) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct { //nolint:wrapcheck // strings and an int cannot fail to encode
+		Type     string  `json:"type"`
+		Title    string  `json:"title"`
+		Status   int     `json:"status"`
+		Detail   *string `json:"detail"`
+		Instance *string `json:"instance"`
+		Code     *string `json:"code"`
+	}{p.Type, p.Title, p.Status, nullIfEmpty(p.Detail), nullIfEmpty(p.Instance), nullIfEmpty(p.Code)})
+}
+
+func nullIfEmpty(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
 
 // WriteProblem writes p as application/problem+json.

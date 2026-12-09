@@ -131,7 +131,7 @@ err := srv.Run(ctx)
 | `Middleware` | Request ID, one INFO log line per request, panic recovery. A panic logs at ERROR with its stack and request ID, and answers a 500 problem. |
 | `CORS` | `github.com/go-chi/cors` with the given options. It answers a preflight with 204 before later middleware, because a preflight carries no credentials. An empty `AllowedOrigins` with no `AllowOriginFunc` allows no origin, so pass `[]string{"*"}` to allow every origin. |
 | `NotFound`, `MethodNotAllowed`, `BadParameter` | 404, 405 and 400 problems for the chi router and the oapi-codegen parameter binder. |
-| `WriteProblem` | RFC 9457 `application/problem+json` answer. |
+| `WriteProblem` | RFC 9457 `application/problem+json` answer. It always sends `detail`, `instance` and `code`, with `null` for an empty value. |
 | `WriteJSON` | Encodes the whole value before it writes. An encode failure answers a 500 problem, never a cut-off 200. |
 | `BearerAuth`, `BearerToken` | Bearer token check, and the token of an `Authorization: Bearer` header. |
 | `ClientIP` | `Cf-Connecting-Ip`, else the peer address. Use it only behind Cloudflare, because any client can set that header. |
