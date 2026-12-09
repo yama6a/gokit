@@ -13,6 +13,7 @@ Shared Go packages for the yama6a services. Module `github.com/yama6a/gokit/v2`,
 | `oapivalidate/` | middleware that checks requests against an OpenAPI spec and answers a broken request with a problem |
 | `fault/` | error classes, the HTTP status of each class, and the client-safe detail text |
 | `googleid/` | Google ID token check |
+| `authtoken/` | random bearer token, its SHA-256 hash and the 30-day session rule with hourly renewal |
 | `turnstile/` | Cloudflare Turnstile token check |
 | `secretbox/` | AES-256-GCM seal and open |
 | `zapx/` | zap logger on stdout, the redacting core, and `WithSink` with `SinkCore` for an extra store of log entries |
