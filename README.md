@@ -25,6 +25,7 @@ go get github.com/yama6a/gokit/v2@latest
 | `fakehttp` | Test-only recording fake HTTP server. See the section below. |
 | `secretbox` | AES-256-GCM seal and open with a base64 32-byte key. |
 | `googleid` | Verifies a Google ID token: signature, issuer, audience, expiry and a verified email. |
+| `authtoken` | Random bearer token, its SHA-256 hash for storage, and the lifetime rule of a sign-in session: 30 days, renewed at most once an hour. |
 | `flagenv` | Fills a `flag.FlagSet` from environment variables, then from the command line. The usage of each flag names its variable. `List` is a comma-separated flag value. |
 | `promreg` | Prometheus registry with the Go, process and build-info collectors. |
 | `jobmetrics` | Run count, duration and last-success time of a background job, labelled by `task`. Tasks of one namespace share the vectors. |
@@ -37,6 +38,17 @@ b, err := httpclient.Send(hc, req, 1<<20) // ErrTooLarge over 1 MiB, *StatusErro
 
 v := turnstile.New(hc, turnstile.VerifyURL, secret, "www.example.com", "contact", "signup")
 err = v.Verify(ctx, token, remoteIP) // errors.Is ErrFailed: reject, ErrUnavailable: try later
+```
+
+## authtoken
+
+`New` makes a token for the client. The database stores only `Hash(token)`. `Check` reads the session row and tells the caller whether to renew it.
+
+```go
+renew, err := authtoken.Check(s.LastUsedAt, s.ExpiresAt, now) // errors.Is ErrExpired: reject
+if err == nil && renew {
+	err = store.Renew(ctx, s.ID, now, now.Add(authtoken.SessionTTL))
+}
 ```
 
 ## fakehttp
