@@ -154,6 +154,8 @@ func requireNoCall(t *testing.T, ctxs <-chan context.Context) {
 	}
 }
 
+const retryMessage = "advisory lock unavailable, retrying"
+
 func TestRun_ReacquiresLockAfterSwitchover(t *testing.T) {
 	t.Parallel()
 
@@ -161,7 +163,7 @@ func TestRun_ReacquiresLockAfterSwitchover(t *testing.T) {
 		pg := newFakePostgres()
 		db := sql.OpenDB(pg)
 		defer func() { _ = db.Close() }()
-		core, logs := observer.New(zapcore.WarnLevel)
+		core, logs := observer.New(zapcore.InfoLevel)
 		ctxs := make(chan context.Context)
 		stop := startRun(t, db, zap.New(core), reportCtx(ctxs))
 
@@ -180,12 +182,11 @@ func TestRun_ReacquiresLockAfterSwitchover(t *testing.T) {
 		stop()
 		require.False(t, pg.locked())
 
-		entries := logs.All()
+		entries := logs.FilterMessage(retryMessage).All()
 		require.NotEmpty(t, entries)
-		require.Equal(t, zapcore.WarnLevel, entries[0].Level)
+		require.Equal(t, zapcore.InfoLevel, entries[0].Level)
 		require.Equal(t, zapcore.ErrorLevel, entries[len(entries)-1].Level)
 		for _, e := range entries {
-			require.Equal(t, "advisory lock unavailable, retrying", e.Message)
 			unavailable, ok := e.ContextMap()["unavailableFor"].(time.Duration)
 			require.True(t, ok)
 			require.Equal(t, unavailable >= time.Minute, e.Level == zapcore.ErrorLevel, "%s after %s", e.Level, unavailable)
@@ -200,7 +201,7 @@ func TestRun_WaitsWhileAnotherProcessHoldsTheLock(t *testing.T) {
 		pg := newFakePostgres()
 		db := sql.OpenDB(pg)
 		defer func() { _ = db.Close() }()
-		core, logs := observer.New(zapcore.WarnLevel)
+		core, logs := observer.New(zapcore.InfoLevel)
 		ctxs := make(chan context.Context)
 		stop := startRun(t, db, zap.New(core), reportCtx(ctxs))
 
@@ -219,7 +220,7 @@ func TestRun_WaitsWhileAnotherProcessHoldsTheLock(t *testing.T) {
 
 		time.Sleep(2 * time.Minute)
 		requireNoCall(t, ctxs)
-		require.Equal(t, 1, logs.Len(), "waiting for the lock is no failure")
+		require.Equal(t, 1, logs.FilterMessage(retryMessage).Len(), "waiting for the lock is no failure")
 
 		_, err = conn.ExecContext(t.Context(), `SELECT pg_advisory_unlock($1)`, testKey)
 		require.NoError(t, err)
@@ -254,7 +255,8 @@ func TestRun_QueuesAgainWhenFnReturns(t *testing.T) {
 		require.False(t, pg.locked(), "Run releases the lock when fn returns")
 		require.Equal(t, 1, logs.Len())
 		entry := logs.All()[0]
-		require.Equal(t, "advisory lock unavailable, retrying", entry.Message)
+		require.Equal(t, retryMessage, entry.Message)
+		require.Equal(t, zapcore.WarnLevel, entry.Level)
 		require.Equal(t, time.Second, entry.ContextMap()["retryIn"])
 		require.Equal(t, errRecover.Error(), entry.ContextMap()["error"])
 

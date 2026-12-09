@@ -22,7 +22,10 @@ const (
 	errorAfter = time.Minute
 )
 
-var errReturned = errors.New("lock holder returned")
+var (
+	errReturned = errors.New("lock holder returned")
+	errConnLost = errors.New("advisory lock connection lost")
+)
 
 // Run calls fn while this process holds key, until ctx ends. It pings the lock connection every 5 s,
 // cancels fn's context when a ping fails, and queues again with backoff from 1 s to 10 s.
@@ -44,9 +47,13 @@ func Run(ctx context.Context, db *sql.DB, key int64, logger *zap.Logger, fn func
 		}
 		attempt++
 		delay := backoff.Ceiling(retryMin, retryMax, attempt)
-		log := logger.Warn
-		if now.Sub(failingSince) >= errorAfter {
+		// A lost connection is a switchover until errorAfter. A failure of fn itself is a warning.
+		log := logger.Info
+		switch {
+		case now.Sub(failingSince) >= errorAfter:
 			log = logger.Error
+		case reached && !errors.Is(err, errConnLost):
+			log = logger.Warn
 		}
 		log("advisory lock unavailable, retrying",
 			zap.Duration("unavailableFor", now.Sub(failingSince)), zap.Duration("retryIn", delay), zap.Error(err))
@@ -96,7 +103,7 @@ func (l *Lock) watch(ctx context.Context, cancel context.CancelCauseFunc) {
 		err := l.conn.PingContext(pingCtx)
 		cancelPing()
 		if err != nil {
-			cancel(fmt.Errorf("advisory lock connection lost: %w", err))
+			cancel(fmt.Errorf("%w: %w", errConnLost, err))
 			return
 		}
 	}
