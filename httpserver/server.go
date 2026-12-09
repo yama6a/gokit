@@ -24,7 +24,8 @@ type Options struct {
 	Addr string
 	// Listener replaces Addr when set. Tests use it to bind port 0.
 	Listener net.Listener
-	// Ready reports whether the process can take traffic. Nil means always ready.
+	// Ready reports whether the process can take traffic. Nil means always ready. Check only the
+	// pod's own state, never Postgres or another service that every replica shares.
 	Ready func(ctx context.Context) error
 	// Metrics serves GET /metrics. Nil answers 404.
 	Metrics http.Handler
