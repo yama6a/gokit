@@ -26,6 +26,7 @@ go get github.com/yama6a/gokit/v2@latest
 | `secretbox` | AES-256-GCM seal and open with a base64 32-byte key. |
 | `googleid` | Verifies a Google ID token: signature, issuer, audience, expiry and a verified email. |
 | `authtoken` | Random bearer token, its SHA-256 hash for storage, and the lifetime rule of a sign-in session: 30 days, renewed at most once an hour. |
+| `linktoken` | Signs the token of a mailed link: base64url payload, ".", base64url HMAC-SHA256. The caller defines the claims and checks expiry. `Parse` returns `ErrInvalid` for a forged or malformed token. |
 | `flagenv` | Fills a `flag.FlagSet` from environment variables, then from the command line. The usage of each flag names its variable. `List` is a comma-separated flag value. |
 | `promreg` | Prometheus registry with the Go, process and build-info collectors. |
 | `jobmetrics` | Run count, duration and last-success time of a background job, labelled by `task`. Tasks of one namespace share the vectors. |
