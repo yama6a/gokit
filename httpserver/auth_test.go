@@ -14,7 +14,7 @@ func TestBearerAuth(t *testing.T) {
 	t.Parallel()
 
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
-	unauthorized := `{"type":"about:blank","title":"Unauthorized","status":401,"detail":"missing or invalid bearer token"}` + "\n"
+	unauthorized := `{"type":"about:blank","title":"Unauthorized","status":401,"detail":"missing or invalid bearer token","instance":null,"code":null}` + "\n"
 
 	tests := []struct {
 		name       string

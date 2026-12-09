@@ -60,13 +60,36 @@ func TestWriteProblem(t *testing.T) {
 	}
 }
 
-func TestWriteProblem_OmitsEmptyOptionalFields(t *testing.T) {
+func TestWriteProblem_Body(t *testing.T) {
 	t.Parallel()
 
-	rec := httptest.NewRecorder()
-	httpserver.WriteProblem(rec, httpserver.Problem{Status: http.StatusBadRequest})
+	tests := []struct {
+		name string
+		in   httpserver.Problem
+		want string
+	}{
+		{
+			name: "empty members are null",
+			in:   httpserver.Problem{Status: http.StatusBadRequest},
+			want: `{"type":"about:blank","title":"Bad Request","status":400,"detail":null,"instance":null,"code":null}`,
+		},
+		{
+			name: "set members keep their values",
+			in:   httpserver.Problem{Status: http.StatusConflict, Detail: "name taken", Instance: "/v1/brands", Code: "name_taken"},
+			want: `{"type":"about:blank","title":"Conflict","status":409,"detail":"name taken","instance":"/v1/brands","code":"name_taken"}`,
+		},
+	}
 
-	require.JSONEq(t, `{"type":"about:blank","title":"Bad Request","status":400}`, rec.Body.String())
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rec := httptest.NewRecorder()
+			httpserver.WriteProblem(rec, tt.in)
+
+			require.JSONEq(t, tt.want, rec.Body.String())
+		})
+	}
 }
 
 func TestRouteProblems(t *testing.T) {
@@ -80,19 +103,19 @@ func TestRouteProblems(t *testing.T) {
 		{
 			name:  "not found",
 			write: httpserver.NotFound,
-			want:  `{"type":"about:blank","title":"Not Found","status":404,"detail":"no such route","instance":"/v1/x"}`,
+			want:  `{"type":"about:blank","title":"Not Found","status":404,"detail":"no such route","instance":"/v1/x","code":null}`,
 		},
 		{
 			name:  "method not allowed",
 			write: httpserver.MethodNotAllowed,
-			want:  `{"type":"about:blank","title":"Method Not Allowed","status":405,"detail":"method not allowed on this route","instance":"/v1/x"}`,
+			want:  `{"type":"about:blank","title":"Method Not Allowed","status":405,"detail":"method not allowed on this route","instance":"/v1/x","code":null}`,
 		},
 		{
 			name: "bad parameter",
 			write: func(w http.ResponseWriter, r *http.Request) {
 				httpserver.BadParameter(w, r, errors.New(`invalid format for parameter id`))
 			},
-			want: `{"type":"about:blank","title":"Bad Request","status":400,"detail":"invalid format for parameter id","instance":"/v1/x"}`,
+			want: `{"type":"about:blank","title":"Bad Request","status":400,"detail":"invalid format for parameter id","instance":"/v1/x","code":null}`,
 		},
 	}
 

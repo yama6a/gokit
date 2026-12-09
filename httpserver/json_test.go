@@ -32,5 +32,5 @@ func TestWriteJSON_EncodeFailure(t *testing.T) {
 
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
 	require.Equal(t, "application/problem+json", rec.Header().Get("Content-Type"))
-	require.JSONEq(t, `{"type":"about:blank","title":"Internal Server Error","status":500}`, rec.Body.String())
+	require.JSONEq(t, `{"type":"about:blank","title":"Internal Server Error","status":500,"detail":null,"instance":null,"code":null}`, rec.Body.String())
 }

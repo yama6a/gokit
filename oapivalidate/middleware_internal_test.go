@@ -21,6 +21,6 @@ func TestWriteProblem_ValidatorFailure(t *testing.T) {
 	writeProblem(rec, r, errors.New("error validating route: boom"), http.StatusInternalServerError, zap.New(core))
 
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
-	require.JSONEq(t, `{"type":"about:blank","title":"Internal Server Error","status":500,"instance":"/api/items"}`, rec.Body.String())
+	require.JSONEq(t, `{"type":"about:blank","title":"Internal Server Error","status":500,"detail":null,"instance":"/api/items","code":null}`, rec.Body.String())
 	require.Equal(t, 1, logs.FilterMessage("validate request").Len())
 }

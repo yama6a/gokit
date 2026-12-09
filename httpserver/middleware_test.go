@@ -69,7 +69,7 @@ func TestMiddleware_RecoversPanic(t *testing.T) {
 		upgrade  bool
 		wantBody string
 	}{
-		{name: "plain request", wantBody: `{"type":"about:blank","title":"Internal Server Error","status":500,"instance":"/boom"}` + "\n"},
+		{name: "plain request", wantBody: `{"type":"about:blank","title":"Internal Server Error","status":500,"detail":null,"instance":"/boom","code":null}` + "\n"},
 		{name: "upgrade request gets no problem", upgrade: true},
 	}
 
