@@ -139,6 +139,7 @@ err := srv.Run(ctx)
 | `ClientIP` | `Cf-Connecting-Ip`, else the peer address. Use it only behind Cloudflare, because any client can set that header. |
 | `DecodeJSON` | Decodes a body of one JSON value and rejects unknown fields. Every error wraps `fault.ErrMalformed`. |
 
+- When its context ends, `Run` keeps serving for `ShutdownDelay`, 5 s by default. Then it drains for `DrainTimeout`, 20 s by default. Kubernetes removes a terminating pod from the Service at once, but Envoy Gateway sends it requests for a few more seconds. The delay keeps those requests from failing. `/readyz` answers 503 during the delay, but Kubernetes does not wait for that probe. Keep the sum below the pod's `terminationGracePeriodSeconds`, 30 s by default. Tests set `ShutdownDelay: -1` to stop at once.
 - Leave `Options.Ready` nil unless the pod has state of its own that can break, such as a SQLite file on its own volume. Never check Postgres, Redis or another service that every replica shares. When it is down, every pod fails the probe at once, the Service has no endpoints, and the gateway answers 503 for the whole host.
 
 ## fault

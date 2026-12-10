@@ -144,7 +144,7 @@ func TestServer_RunServesAndStops(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
-	done := runAsync(ctx, httpserver.New(httpserver.Options{Listener: ln, DrainTimeout: time.Second, Logger: zap.NewNop()}))
+	done := runAsync(ctx, httpserver.New(httpserver.Options{Listener: ln, DrainTimeout: time.Second, Logger: zap.NewNop(), ShutdownDelay: -1}))
 
 	resp, err := get(t, "http://"+ln.Addr().String()+"/healthz")
 	require.NoError(t, err)
@@ -164,7 +164,7 @@ func TestServer_RunListensOnAddr(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	require.NoError(t, httpserver.New(httpserver.Options{Addr: "127.0.0.1:0", DrainTimeout: time.Second}).Run(ctx))
+	require.NoError(t, httpserver.New(httpserver.Options{Addr: "127.0.0.1:0", DrainTimeout: time.Second, ShutdownDelay: -1}).Run(ctx))
 }
 
 func TestServer_RunListenError(t *testing.T) {
@@ -213,7 +213,7 @@ func TestServer_RunDrainsInFlightRequest(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
-			done := runAsync(ctx, httpserver.New(httpserver.Options{Listener: ln, API: api, DrainTimeout: tt.drain}))
+			done := runAsync(ctx, httpserver.New(httpserver.Options{Listener: ln, API: api, DrainTimeout: tt.drain, ShutdownDelay: -1}))
 
 			type result struct {
 				status int
@@ -275,7 +275,7 @@ func TestServer_RunDrainTimeout(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
-	done := runAsync(ctx, httpserver.New(httpserver.Options{Listener: ln, API: api, DrainTimeout: 50 * time.Millisecond}))
+	done := runAsync(ctx, httpserver.New(httpserver.Options{Listener: ln, API: api, DrainTimeout: 50 * time.Millisecond, ShutdownDelay: -1}))
 
 	go func() {
 		resp, err := get(t, "http://"+ln.Addr().String()+"/stuck")
@@ -288,4 +288,47 @@ func TestServer_RunDrainTimeout(t *testing.T) {
 	cancel()
 
 	require.ErrorIs(t, <-done, context.DeadlineExceeded)
+}
+
+func TestServer_RunServesDuringShutdownDelay(t *testing.T) {
+	t.Parallel()
+
+	api := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("api"))
+	})
+
+	ln := listen(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	opts := httpserver.Options{Listener: ln, API: api, ShutdownDelay: 500 * time.Millisecond, DrainTimeout: time.Second}
+	done := runAsync(ctx, httpserver.New(opts))
+	base := "http://" + ln.Addr().String()
+
+	// A kept-alive connection the transport dialed but never used would hold Shutdown for 5 s.
+	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	status := func(path string) int {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, base+path, nil)
+		if err != nil {
+			return 0
+		}
+
+		resp, err := client.Do(req)
+		if err != nil {
+			return 0
+		}
+		_ = resp.Body.Close()
+
+		return resp.StatusCode
+	}
+
+	require.Equal(t, 200, status("/readyz"))
+
+	cancel()
+
+	require.Eventually(t, func() bool { return status("/readyz") == 503 }, time.Second, 5*time.Millisecond)
+	require.Equal(t, 200, status("/healthz"))
+	require.Equal(t, 200, status("/v1/things"))
+
+	require.NoError(t, <-done)
 }

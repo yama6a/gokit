@@ -53,23 +53,26 @@ func TestServer_Timeouts(t *testing.T) {
 	}
 }
 
-func TestNew_DrainTimeout(t *testing.T) {
+func TestNew_ShutdownTimes(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name string
-		in   time.Duration
-		want time.Duration
+		name      string
+		in        time.Duration
+		wantDrain time.Duration
+		wantDelay time.Duration
 	}{
-		{name: "zero", in: 0, want: 20 * time.Second},
-		{name: "set", in: 5 * time.Second, want: 5 * time.Second},
-		{name: "negative", in: -1, want: -1},
+		{name: "zero", in: 0, wantDrain: 20 * time.Second, wantDelay: 5 * time.Second},
+		{name: "set", in: 3 * time.Second, wantDrain: 3 * time.Second, wantDelay: 3 * time.Second},
+		{name: "negative", in: -1, wantDrain: -1, wantDelay: -1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			require.Equal(t, tt.want, New(Options{DrainTimeout: tt.in}).opts.DrainTimeout)
+			opts := New(Options{DrainTimeout: tt.in, ShutdownDelay: tt.in}).opts
+			require.Equal(t, tt.wantDrain, opts.DrainTimeout)
+			require.Equal(t, tt.wantDelay, opts.ShutdownDelay)
 		})
 	}
 }

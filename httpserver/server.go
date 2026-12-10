@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"go.uber.org/zap"
@@ -16,6 +17,7 @@ const (
 	defaultWriteTimeout      = 60 * time.Second
 	defaultIdleTimeout       = 2 * time.Minute
 	defaultDrainTimeout      = 20 * time.Second
+	defaultShutdownDelay     = 5 * time.Second
 	readyTimeout             = 5 * time.Second
 )
 
@@ -34,6 +36,13 @@ type Options struct {
 	// DrainTimeout is how long Run waits for in-flight requests after its context ends.
 	// Zero means 20 seconds. Negative means no limit.
 	DrainTimeout time.Duration
+	// ShutdownDelay is how long Run keeps serving after its context ends, before it drains.
+	// Kubernetes removes a terminating pod from the Service at once, but the gateway sends it
+	// requests for a few more seconds. The delay keeps those requests from failing. /readyz
+	// also answers 503 during the delay, but Kubernetes does not wait for that probe. Keep
+	// ShutdownDelay plus DrainTimeout below the pod's terminationGracePeriodSeconds. Zero
+	// means 5 seconds. Negative means no delay.
+	ShutdownDelay time.Duration
 	// ReadHeaderTimeout bounds reading the request headers. Zero means 10 seconds.
 	// Negative means no limit.
 	ReadHeaderTimeout time.Duration
@@ -50,7 +59,8 @@ type Options struct {
 
 // Server serves probes, metrics and an API on one address.
 type Server struct {
-	opts Options
+	opts     Options
+	stopping atomic.Bool
 }
 
 // New returns a Server. A nil Logger becomes a no-op logger.
@@ -63,6 +73,7 @@ func New(opts Options) *Server {
 	opts.WriteTimeout = orDefault(opts.WriteTimeout, defaultWriteTimeout)
 	opts.IdleTimeout = orDefault(opts.IdleTimeout, defaultIdleTimeout)
 	opts.DrainTimeout = orDefault(opts.DrainTimeout, defaultDrainTimeout)
+	opts.ShutdownDelay = orDefault(opts.ShutdownDelay, defaultShutdownDelay)
 
 	return &Server{opts: opts}
 }
@@ -90,6 +101,12 @@ func (s *Server) Handler() http.Handler {
 }
 
 func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
+	if s.stopping.Load() {
+		http.Error(w, "shutting down", http.StatusServiceUnavailable)
+
+		return
+	}
+
 	if s.opts.Ready != nil {
 		ctx, cancel := context.WithTimeout(r.Context(), readyTimeout)
 		defer cancel()
@@ -123,7 +140,8 @@ func (s *Server) httpServer() *http.Server {
 	}
 }
 
-// Run serves until ctx ends, then drains in-flight requests for DrainTimeout.
+// Run serves until ctx ends, keeps serving for ShutdownDelay, then drains in-flight requests
+// for DrainTimeout.
 // It returns nil after a clean drain.
 func (s *Server) Run(ctx context.Context) error {
 	ln := s.opts.Listener
@@ -152,7 +170,13 @@ func (s *Server) Run(ctx context.Context) error {
 	case <-ctx.Done():
 	}
 
-	s.opts.Logger.Info("shutting down", zap.Duration("drain_timeout", s.opts.DrainTimeout))
+	s.stopping.Store(true)
+	s.opts.Logger.Info("shutting down",
+		zap.Duration("shutdown_delay", s.opts.ShutdownDelay), zap.Duration("drain_timeout", s.opts.DrainTimeout))
+
+	if s.opts.ShutdownDelay > 0 {
+		time.Sleep(s.opts.ShutdownDelay)
+	}
 
 	drainCtx := context.WithoutCancel(ctx)
 	if s.opts.DrainTimeout > 0 {
