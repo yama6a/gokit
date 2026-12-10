@@ -15,7 +15,7 @@ import (
 
 const (
 	pingInterval = 5 * time.Second
-	retryMin     = time.Second
+	retryFirst   = time.Second
 	retryMax     = 10 * time.Second
 	// A CloudNativePG switchover leaves the cluster without a primary for about 10 s.
 	// An outage longer than this is no switchover, so it logs at error level.
@@ -46,7 +46,7 @@ func Run(ctx context.Context, db *sql.DB, key int64, logger *zap.Logger, fn func
 			failingSince, attempt = now, 0
 		}
 		attempt++
-		delay := backoff.Ceiling(retryMin, retryMax, attempt)
+		delay := backoff.Ceiling(retryFirst, retryMax, attempt)
 		// A lost connection is a switchover until errorAfter. A failure of fn itself is a warning.
 		log := logger.Info
 		switch {
