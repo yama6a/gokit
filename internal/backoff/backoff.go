@@ -1,4 +1,4 @@
-// Package backoff holds the exponential backoff that retryhttp and pgretry share.
+// Package backoff holds the exponential backoff that retryhttp, pgretry and pglock share.
 package backoff
 
 import (

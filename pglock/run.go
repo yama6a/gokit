@@ -27,15 +27,18 @@ var (
 	errConnLost = errors.New("advisory lock connection lost")
 )
 
-// Run calls fn while this process holds key, until ctx ends. It pings the lock connection every 5 s,
-// cancels fn's context when a ping fails, and queues again with backoff from 1 s to 10 s.
+// Run calls fn while this process holds key, until ctx ends. While another process holds key, Run tries
+// again every poll interval. It pings the lock connection every 5 s, cancels fn's context when a ping fails,
+// and queues again with backoff from 1 s to 10 s.
 // When fn returns before ctx ends, Run releases the lock, logs fn's error and queues again after 1 s.
-func Run(ctx context.Context, db *sql.DB, key int64, logger *zap.Logger, fn func(ctx context.Context) error) {
-	logger = logger.With(zap.Int64("key", key))
+func Run(
+	ctx context.Context, db *sql.DB, key int64, logger *zap.Logger, fn func(ctx context.Context) error, opts ...Option,
+) {
+	c := newContender(db, key, logger, opts)
 	var failingSince time.Time
 	attempt := 0
 	for {
-		reached, err := runLocked(ctx, db, key, logger, fn)
+		reached, err := c.runLocked(ctx, fn)
 		if ctx.Err() != nil {
 			return
 		}
@@ -48,12 +51,12 @@ func Run(ctx context.Context, db *sql.DB, key int64, logger *zap.Logger, fn func
 		attempt++
 		delay := backoff.Ceiling(retryFirst, retryMax, attempt)
 		// A lost connection is a switchover until errorAfter. A failure of fn itself is a warning.
-		log := logger.Info
+		log := c.logger.Info
 		switch {
 		case now.Sub(failingSince) >= errorAfter:
-			log = logger.Error
+			log = c.logger.Error
 		case reached && !errors.Is(err, errConnLost):
-			log = logger.Warn
+			log = c.logger.Warn
 		}
 		log("advisory lock unavailable, retrying",
 			zap.Duration("unavailableFor", now.Sub(failingSince)), zap.Duration("retryIn", delay), zap.Error(err))
@@ -64,10 +67,8 @@ func Run(ctx context.Context, db *sql.DB, key int64, logger *zap.Logger, fn func
 	}
 }
 
-func runLocked(
-	ctx context.Context, db *sql.DB, key int64, logger *zap.Logger, fn func(ctx context.Context) error,
-) (reached bool, err error) {
-	l, reached, err := acquire(ctx, db, key, logger)
+func (c contender) runLocked(ctx context.Context, fn func(ctx context.Context) error) (reached bool, err error) {
+	l, reached, err := c.acquire(ctx)
 	if err != nil {
 		return reached, err
 	}
