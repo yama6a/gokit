@@ -5,6 +5,7 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"io"
 	"sync"
 )
 
@@ -15,11 +16,6 @@ type fakePostgres struct {
 	down     bool
 	sessions []*fakeSession
 	holder   *fakeSession
-	released chan struct{} // closed and replaced on every release
-}
-
-func newFakePostgres() *fakePostgres {
-	return &fakePostgres{released: make(chan struct{})}
 }
 
 func (p *fakePostgres) Connect(context.Context) (driver.Conn, error) {
@@ -46,7 +42,7 @@ func (p *fakePostgres) stop() {
 		s.dead = true
 	}
 	p.sessions = nil
-	p.release()
+	p.holder = nil
 }
 
 func (p *fakePostgres) start() {
@@ -59,12 +55,6 @@ func (p *fakePostgres) locked() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.holder != nil
-}
-
-func (p *fakePostgres) release() {
-	p.holder = nil
-	close(p.released)
-	p.released = make(chan struct{})
 }
 
 type fakeSession struct {
@@ -81,7 +71,7 @@ func (s *fakeSession) Close() error {
 	defer s.pg.mu.Unlock()
 	s.dead = true
 	if s.pg.holder == s {
-		s.pg.release()
+		s.pg.holder = nil
 	}
 	return nil
 }
@@ -101,43 +91,52 @@ func (s *fakeSession) Ping(context.Context) error {
 	return nil
 }
 
-func (s *fakeSession) ExecContext(ctx context.Context, query string, _ []driver.NamedValue) (driver.Result, error) {
-	switch query {
-	case `SELECT pg_advisory_lock($1)`:
-		return driver.ResultNoRows, s.lock(ctx)
-	case `SELECT pg_advisory_unlock($1)`:
-		s.pg.mu.Lock()
-		defer s.pg.mu.Unlock()
-		if s.dead {
-			return nil, driver.ErrBadConn
-		}
-		if s.pg.holder == s {
-			s.pg.release()
-		}
-		return driver.ResultNoRows, nil
+func (s *fakeSession) ExecContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Result, error) {
+	if query != `SELECT pg_advisory_unlock($1)` {
+		return nil, fmt.Errorf("unexpected query %q", query)
 	}
-	return nil, fmt.Errorf("unexpected query %q", query)
+	s.pg.mu.Lock()
+	defer s.pg.mu.Unlock()
+	if s.dead {
+		return nil, driver.ErrBadConn
+	}
+	if s.pg.holder == s {
+		s.pg.holder = nil
+	}
+	return driver.ResultNoRows, nil
 }
 
-func (s *fakeSession) lock(ctx context.Context) error {
-	for {
-		s.pg.mu.Lock()
-		if s.dead {
-			s.pg.mu.Unlock()
-			return driver.ErrBadConn
-		}
-		if s.pg.holder == nil || s.pg.holder == s {
-			s.pg.holder = s
-			s.pg.mu.Unlock()
-			return nil
-		}
-		released := s.pg.released
-		s.pg.mu.Unlock()
-
-		select {
-		case <-released:
-		case <-ctx.Done():
-			return fmt.Errorf("wait for advisory lock: %w", ctx.Err())
-		}
+func (s *fakeSession) QueryContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Rows, error) {
+	if query != `SELECT pg_try_advisory_lock($1)` {
+		return nil, fmt.Errorf("unexpected query %q", query)
 	}
+	s.pg.mu.Lock()
+	defer s.pg.mu.Unlock()
+	if s.dead {
+		return nil, driver.ErrBadConn
+	}
+	locked := s.pg.holder == nil || s.pg.holder == s
+	if locked {
+		s.pg.holder = s
+	}
+	return &boolRow{v: locked}, nil
+}
+
+// boolRow is the one-column, one-row answer of pg_try_advisory_lock.
+type boolRow struct {
+	v    bool
+	done bool
+}
+
+func (r *boolRow) Columns() []string { return []string{"pg_try_advisory_lock"} }
+
+func (r *boolRow) Close() error { return nil }
+
+func (r *boolRow) Next(dest []driver.Value) error {
+	if r.done {
+		return io.EOF
+	}
+	r.done = true
+	dest[0] = r.v
+	return nil
 }

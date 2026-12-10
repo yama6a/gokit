@@ -18,9 +18,9 @@ import (
 
 const (
 	// The window outlasts a CloudNativePG switchover, which leaves the cluster without a primary for about 10 s.
-	pingWindow   = 30 * time.Second
-	pingRetryMin = time.Second
-	pingRetryMax = 10 * time.Second
+	pingWindow     = 30 * time.Second
+	pingRetryFirst = time.Second
+	pingRetryMax   = 10 * time.Second
 )
 
 // Open opens dsn through pgretry and pings it for up to 30 s. It caps the pool at maxConns, since all processes
@@ -54,7 +54,7 @@ func pingUntilUp(ctx context.Context, db *sql.DB, logger *zap.Logger) error {
 	ctx, cancel := context.WithTimeout(ctx, pingWindow)
 	defer cancel()
 
-	delay := pingRetryMin
+	delay := pingRetryFirst
 	for attempt := 1; ; attempt++ {
 		err := db.PingContext(ctx)
 		if err == nil {

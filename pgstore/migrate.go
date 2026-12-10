@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"time"
 
 	migrate "github.com/rubenv/sql-migrate"
 	"go.uber.org/zap"
@@ -24,7 +25,8 @@ func Migrate(ctx context.Context, db *sql.DB, fsys fs.FS, lockKey int64, logger 
 		return fmt.Errorf("migrations dir: %w", err)
 	}
 
-	l, err := pglock.Acquire(ctx, db, lockKey, logger)
+	// A migration holds the lock for seconds, so a short poll costs little and speeds up the start.
+	l, err := pglock.Acquire(ctx, db, lockKey, logger, pglock.WithPollInterval(time.Second))
 	if err != nil {
 		return err
 	}

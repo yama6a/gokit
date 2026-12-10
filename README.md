@@ -225,6 +225,9 @@ pglock.Run(ctx, db, workerLockKey, logger, func(ctx context.Context) error {
 })
 ```
 
+- A process waits for the lock with `pg_try_advisory_lock` every 5 s. Between two tries its connection is idle, with no query, no open transaction and no lock wait. So a standby replica trips no Postgres alert for long transactions or lock waiters. It logs "waiting for advisory lock" once when the wait starts.
+- The next process takes the lock up to one poll interval after the holder lets go. `pglock.WithPollInterval(time.Second)` changes the interval for `Acquire` and `Run`. `pgstore.Migrate` polls every 1 s.
+- The holder keeps the session lock on an idle connection. It logs "holding advisory lock".
 - `Run` pings the lock connection every 5 s. When a ping fails, Postgres may already have given the lock to another process, so `Run` cancels the function's context.
 - `Run` then queues for the lock again, with a wait from 1 s doubling to 10 s. It logs at INFO, and at ERROR once the outage passes 1 minute. A CloudNativePG switchover takes about 10 s, so it writes no WARN line.
 - When the function returns before `ctx` ends, `Run` releases the lock, logs the error at WARN and queues again after 1 s.

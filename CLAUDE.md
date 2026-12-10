@@ -27,7 +27,7 @@ Shared Go packages for the yama6a services. Module `github.com/yama6a/gokit/v2`,
 | `pgstoretest/` | test only. `NewDB` gives a test its own migrated database through `pgsandbox` |
 | `ratelimit/` | Redis fixed-window `Limiter` that fails open, `Result` with the IETF rate limit headers, and `Middleware` that answers 429. Limits and key functions stay in each app |
 | `fakehttp/` | test only. Recording fake HTTP server with canned replies |
-| `internal/backoff/` | the backoff ceiling and the context-aware sleep that `retryhttp` and `pgretry` share |
+| `internal/backoff/` | the backoff ceiling and the context-aware sleep that `retryhttp`, `pgretry` and `pglock` share |
 | `internal/httpbody/` | `Peek` reads up to 64 KiB of a response body and puts it back. `RetryOn` of the three LLM clients uses it to read the body of a 429 |
 
 ## Workflow
