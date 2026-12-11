@@ -15,7 +15,7 @@ require (
 	github.com/redis/go-redis/v9 v9.24.1
 	github.com/rubenv/sql-migrate v1.8.1
 	github.com/stretchr/testify v1.12.1
-	github.com/yama6a/pgsandbox v0.4.10
+	github.com/yama6a/pgsandbox v0.4.11
 	go.uber.org/zap v1.28.0
 )
 
