@@ -20,6 +20,7 @@ go get github.com/yama6a/gokit/v2@latest
 | `httpserver` | Root mux with `/healthz`, `/readyz` and `/metrics`, request middleware with panic recovery, bearer auth, CORS, RFC 9457 problems with an optional code, JSON answers, a strict JSON body decoder, server timeouts with defaults, graceful shutdown. |
 | `fault` | Error classes such as `ErrNotFound` and `ErrInvalid`, the HTTP status of each, and a client-safe detail text. |
 | `oapivalidate` | Middleware that checks each request against an OpenAPI spec and answers a broken request with a problem. |
+| `crawlhttp` | `*http.Client` of a crawler that reads public web pages: the headers of desktop Chrome on Windows, retries of transport errors, 429 and 5xx with fixed delays, and an optional wait between two requests to one host. |
 | `httpclient` | `Send` runs a request and returns the body of a 2xx answer. An answer over the limit returns `ErrTooLarge`. Another status returns a `*StatusError` with status, headers and body. |
 | `turnstile` | Verifies a Cloudflare Turnstile token. Checks the host and the allowed actions when set, bounds the answer, and tells a rejected token (`ErrFailed`) from an unreachable Cloudflare (`ErrUnavailable`). |
 | `ratelimit` | Redis fixed-window rate limiter that fails open, the IETF `RateLimit-Policy` and `RateLimit` headers, and `Middleware` that answers 429 with a problem. The caller supplies the key function and the windows. |
@@ -52,6 +53,30 @@ if err == nil && renew {
 	err = store.Renew(ctx, s.ID, now, now.Add(authtoken.SessionTTL))
 }
 ```
+
+## crawlhttp
+
+`New` returns an `*http.Client` for crawling public web pages. Each request carries the headers of desktop Chrome on Windows. A header the request sets wins.
+
+```go
+hc := crawlhttp.New(crawlhttp.Options{
+	AttemptTimeout: 30 * time.Second,                                  // wait for the response headers of one attempt
+	RetryDelays:    []time.Duration{0, time.Second, 10 * time.Second}, // one retry per entry
+	HostInterval:   time.Second,                                       // 0 sends requests to one host without a wait
+})
+hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+b, err := httpclient.Send(hc, req, 2<<20)
+```
+
+- A GET carries the fetch metadata of a page the user opens from the address bar: `Sec-Fetch-Mode: navigate` and its siblings. icabanken.se answers 403 and sambla.se answers 429 without them.
+- Every other method carries an `Accept` that puts JSON first, and no fetch metadata.
+- The Chrome version follows the two-week release schedule from the clock, so the `User-Agent` does not age.
+- `Accept-Language` asks for Swedish first.
+- The client leaves `Accept-Encoding` to the Transport, which asks for gzip and decompresses the answer.
+- It retries a transport error, a 429 and a 5xx after each entry of `RetryDelays`. It also retries an attempt that hit `AttemptTimeout`. A `Retry-After` header replaces the delay, capped at the last entry.
+- `Timeout` allows every attempt its full `AttemptTimeout` plus the delays.
+- It follows redirects like `http.Client`. Set `CheckRedirect` for another rule.
+- It has no cookie jar.
 
 ## fakehttp
 
