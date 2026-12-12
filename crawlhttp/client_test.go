@@ -25,7 +25,11 @@ func testOptions() crawlhttp.Options {
 func send(t *testing.T, hc *http.Client, method, url string, header http.Header) int {
 	t.Helper()
 
-	req, err := http.NewRequestWithContext(t.Context(), method, url, strings.NewReader("{}"))
+	var body io.Reader
+	if method == http.MethodPost {
+		body = strings.NewReader("{}")
+	}
+	req, err := http.NewRequestWithContext(t.Context(), method, url, body)
 	require.NoError(t, err)
 	maps.Copy(req.Header, header)
 	resp, err := hc.Do(req)
@@ -124,6 +128,23 @@ func TestNew_Retries(t *testing.T) {
 			require.Equal(t, tt.wantCalls, calls.Load())
 		})
 	}
+}
+
+func TestNew_RetriesAnAttemptThatTimesOut(t *testing.T) {
+	t.Parallel()
+
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			<-r.Context().Done()
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	status := send(t, crawlhttp.New(crawlhttp.Options{AttemptTimeout: 100 * time.Millisecond, RetryDelays: []time.Duration{0}}), http.MethodGet, srv.URL, nil)
+
+	require.Equal(t, http.StatusOK, status)
+	require.Equal(t, int32(2), calls.Load())
 }
 
 func TestNew_TimeoutCoversEveryAttempt(t *testing.T) {
